@@ -310,7 +310,8 @@ export const savedQueries: SavedQuery[] = [
     description: "New customers per day, oldest first",
     sql: "select date_trunc('day', created_at) as day, count(*)\nfrom customers\ngroup by 1\norder by 1",
     scope: "global",
-    connections: [{ id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" }],
+    fdw: false,
+    connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
@@ -323,7 +324,8 @@ export const savedQueries: SavedQuery[] = [
     description: null,
     sql: "select * from reporting.open_orders",
     scope: "personal",
-    connections: [{ id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" }],
+    fdw: false,
+    connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
@@ -336,7 +338,8 @@ export const savedQueries: SavedQuery[] = [
     description: "Invoices sent more than 30 days ago that nobody has paid",
     sql: "select * from invoices where paid_at is null and sent_at < now() - interval '30 days'",
     scope: "global",
-    connections: [],
+    fdw: false,
+    connection: null,
     display: { type: "table" },
     owner: { id: "0199a1b2-0000-7000-8000-000000000002", name: "Eddie Editor" },
     canEdit: true,
@@ -344,6 +347,25 @@ export const savedQueries: SavedQuery[] = [
     updatedAt: "2026-01-04T09:00:00.000Z",
   },
 ];
+
+/**
+ * A multi-database query, which runs on every database at once and so has none of its own, for
+ * a test or story to add to {@link savedQueries}.
+ */
+export const multiDatabaseQuery: SavedQuery = {
+  id: "0199a1b2-0000-7000-8000-0000000000a4",
+  name: "Orders by status",
+  description: "Shop's orders, read through postgres_fdw",
+  sql: "select status, count(*)\nfrom shop__public.orders\ngroup by 1",
+  scope: "global",
+  fdw: true,
+  connection: null,
+  display: { type: "table" },
+  owner: { id: admin.id, name: admin.name },
+  canEdit: true,
+  createdAt: "2026-01-05T11:00:00.000Z",
+  updatedAt: "2026-01-05T11:00:00.000Z",
+};
 
 // A dashboard's queries and titles as the API answers them, each query from the saved queries
 // above by id, and as someone else's personal query for any other.
@@ -462,21 +484,20 @@ export const handlers = [
   http.post("/api/explore/fdw-query", () => HttpResponse.json(queryRows)),
   http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries })),
   http.get("/api/saved-queries/:id", ({ params }) => {
-    const found = savedQueries.find((q) => q.id === params.id);
+    const found = [...savedQueries, multiDatabaseQuery].find((q) => q.id === params.id);
     if (!found) return HttpResponse.json({ error: "There's no such saved query" }, { status: 404 });
     return HttpResponse.json(found);
   }),
   http.post("/api/saved-queries", async ({ request }) => {
-    const { connectionIds, description, ...body } = createSavedQueryRequest.parse(
+    const { connectionId, description, ...body } = createSavedQueryRequest.parse(
       await request.json(),
     );
+    const connection = connections.find((c) => c.id === connectionId);
     const created: SavedQuery = {
       id: "0199a1b2-0000-7000-8000-0000000000a9",
       ...body,
       description: description ?? null,
-      connections: connections
-        .filter((c) => connectionIds.includes(c.id))
-        .map(({ id, name }) => ({ id, name })),
+      connection: connection ? { id: connection.id, name: connection.name } : null,
       owner: { id: admin.id, name: admin.name },
       canEdit: true,
       createdAt: "2026-01-07T09:00:00.000Z",
@@ -485,19 +506,17 @@ export const handlers = [
     return HttpResponse.json(created, { status: 201 });
   }),
   http.patch("/api/saved-queries/:id", async ({ params, request }) => {
-    const existing = savedQueries.find((q) => q.id === params.id);
+    const existing = [...savedQueries, multiDatabaseQuery].find((q) => q.id === params.id);
     if (!existing) {
       return HttpResponse.json({ error: "There's no such saved query" }, { status: 404 });
     }
-    const { connectionIds, ...changes } = updateSavedQueryRequest.parse(await request.json());
+    const { connectionId, ...changes } = updateSavedQueryRequest.parse(await request.json());
+    const connection = connections.find((c) => c.id === connectionId);
     return HttpResponse.json({
       ...existing,
       ...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
-      ...(connectionIds && {
-        connections: connections
-          .filter((c) => connectionIds.includes(c.id))
-          .map(({ id, name }) => ({ id, name })),
-      }),
+      ...(changes.fdw && { connection: null }),
+      ...(connection && { connection: { id: connection.id, name: connection.name } }),
       updatedAt: "2026-01-07T09:00:00.000Z",
     });
   }),

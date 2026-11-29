@@ -136,9 +136,7 @@ export function SavedQueriesPage({ user }: { user: Me }) {
                     )}
                   </TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">
-                    {query.connections.length > 0
-                      ? query.connections.map((c) => c.name).join(", ")
-                      : "none"}
+                    {query.fdw ? "multi-database" : (query.connection?.name ?? "none")}
                   </TableCell>
                   <TableCell>
                     <ShownAs query={query} />

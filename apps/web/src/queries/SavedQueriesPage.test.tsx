@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
-import { savedQueries, viewer } from "../../test/fixtures";
+import { multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -34,6 +34,22 @@ test("lists saved queries with their database, scope and who saved them", async 
   expect(within(nav).getByRole("link", { name: "Queries" }).getAttribute("aria-current")).toBe(
     "page",
   );
+});
+
+test("a multi-database query runs on every database, and opens there", async () => {
+  server.use(
+    http.get("/api/saved-queries", () =>
+      HttpResponse.json({ savedQueries: [...savedQueries, multiDatabaseQuery] }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp("/queries");
+
+  const link = await screen.findByRole("link", { name: multiDatabaseQuery.name });
+  expect(within(link.closest("tr")!).getByText("multi-database")).toBeDefined();
+  await user.click(link);
+
+  expect(window.location.search).toBe(`?multi&query=${multiDatabaseQuery.id}`);
 });
 
 test("says how each query's result is shown", async () => {

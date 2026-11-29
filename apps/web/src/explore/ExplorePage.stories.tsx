@@ -13,6 +13,7 @@ import {
   customerRows,
   customerStructure,
   fdwOverview,
+  multiDatabaseQuery,
   savedQueries,
   viewer,
 } from "../../test/fixtures";
@@ -121,6 +122,11 @@ export const MultiDatabase = meta.story({
     );
     return withAddress({ multi: "" })();
   },
+});
+
+// A saved multi-database query, opened on Multi-database by itself and run there.
+export const SavedMultiDatabaseQueryOpen = meta.story({
+  beforeEach: withAddress({ query: multiDatabaseQuery.id }),
 });
 
 // Where pg_select1's server has no postgres_fdw, as on Render's managed Postgres.

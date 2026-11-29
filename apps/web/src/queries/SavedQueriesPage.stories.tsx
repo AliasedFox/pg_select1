@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import { fn } from "storybook/test";
 
 import preview from "../../.storybook/preview";
-import { admin, savedQueries, viewer } from "../../test/fixtures";
+import { admin, multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
 import { SavedQueriesPage } from "./SavedQueriesPage";
 import { SaveQueryDialog } from "./SavedQueryDialogs";
 
@@ -54,6 +54,21 @@ export const ForAViewer = meta.story({
   },
 });
 
+// With a multi-database query, which runs on every database rather than one of its own.
+export const WithMultiDatabase = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get("/api/saved-queries", () =>
+        HttpResponse.json({
+          savedQueries: [...savedQueries, multiDatabaseQuery].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        }),
+      ),
+    );
+  },
+});
+
 export const CouldNotLoad = meta.story({
   beforeEach({ msw }) {
     msw.use(http.get("/api/saved-queries", () => HttpResponse.error()));
@@ -65,7 +80,7 @@ export const SaveDialog = meta.story({
     <SaveQueryDialog
       user={admin}
       sql="select 1"
-      connectionId="0199a1b2-0000-7000-8000-0000000000c2"
+      on="0199a1b2-0000-7000-8000-0000000000c2"
       display={{ type: "table" }}
       onOpenChange={fn()}
       onSaved={fn()}
@@ -78,7 +93,7 @@ export const SaveDialogForAViewer = meta.story({
     <SaveQueryDialog
       user={viewer}
       sql="select 1"
-      connectionId="0199a1b2-0000-7000-8000-0000000000c2"
+      on="0199a1b2-0000-7000-8000-0000000000c2"
       display={{ type: "table" }}
       onOpenChange={fn()}
       onSaved={fn()}
