@@ -42,11 +42,13 @@ postgres_fdw sends each part of a query to the database it's about, gets the row
 
 ### Setting up
 
-At start-up the API, as `select1`:
+`pg_select1_fdw`, with postgres_fdw in it, is made beside pg_select1's own database by whatever makes that one: the local stack's `compose.yaml` makes both when its volume is empty, and a Render blueprint or Terraform would make both too. Then pg_select1's role needs neither `CREATEDB` nor a superuser.
 
-1. creates the `pg_select1_fdw` database, which takes `CREATEDB`;
+At start-up the API, as `select1`, does what's still missing:
+
+1. creates the `pg_select1_fdw` database if it isn't there, which takes `CREATEDB`;
 2. creates the `select1_query` role, or sets its password, derived from `PG_SELECT1_SECRET_KEY`, which takes `CREATEROLE`;
-3. creates postgres_fdw and the `fdw_text` stand-in type in `pg_select1_fdw`. It isn't a trusted extension, so this takes a superuser, or an admin who has created it there beforehand.
+3. creates postgres_fdw in `pg_select1_fdw` if it isn't there, which takes a superuser, since it isn't a trusted extension, and the `fdw_text` stand-in type.
 
 If a step fails, fdw queries are off, the log says what's missing, and an fdw query answers it. A failed setup is tried again a minute later.
 
