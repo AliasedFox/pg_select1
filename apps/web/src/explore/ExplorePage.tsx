@@ -27,6 +27,7 @@ import { ResultNumber } from "@/components/ResultNumber";
 import { RowsGrid } from "@/components/RowsGrid";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Paste } from "@/editor/paste";
 import { SqlEditor, type SqlEditorHandle } from "@/editor/SqlEditor";
 import { describeError } from "@/lib/api";
@@ -44,6 +45,7 @@ import {
   fetchFunctionDefinition,
   fetchCatalog,
   fetchTables,
+  runFdwQuery,
   runQuery,
 } from "./api";
 import { DatabaseSelect, NoDatabases } from "./DatabaseSelect";
@@ -56,12 +58,19 @@ type Answer = { kind: "done"; result: QueryResult } | { kind: "failed"; message:
 
 // What the last run to end answered, kept on screen while the next one runs, rather than
 // swapped for a spinner and back. `n` counts runs, so each answer fades in anew. `sql` is what
-// was run, which the pages after the first run again, whatever the editor holds by then.
+// was run, which the pages after the first run again, whatever the editor holds by then, and
+// `fdw` whether it ran on every database through postgres_fdw.
 interface Outcome {
   answer: Answer;
   connectionId: string;
+  fdw: boolean;
   sql: string;
   n: number;
+}
+
+// Runs a page of `sql` on one connection's database, or with fdw on every one.
+function runOn(connectionId: string, fdw: boolean, sql: string, offset = 0): Promise<QueryResult> {
+  return fdw ? runFdwQuery(sql, offset) : runQuery(connectionId, sql, offset);
 }
 
 // Below the rows: nothing, the next page loading, or why it didn't.
@@ -169,6 +178,10 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  *
  * The versions of the SQL as it's written are kept in memory, until the page is left or
  * reloaded, and one can be put back from the History dialog.
+ *
+ * With **fdw** checked, a query runs on every database the person can explore at once, through
+ * postgres_fdw, with each table written as `<connection>__<schema>.<table>`, as a table clicked
+ * is then. Such a query can't be saved yet.
  */
 export function ExplorePage({ user }: { user: Me }) {
   const isAdmin = user.role === "admin";
@@ -218,6 +231,8 @@ export function ExplorePage({ user }: { user: Me }) {
   // The saved query asked for last, so it's loaded once, not again after it's saved.
   const asked = useRef<string | undefined>(undefined);
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
+  // Whether a run goes on every database at once, through postgres_fdw.
+  const [fdw, setFdw] = useState(false);
   const [saveDialog, setSaveDialog] = useState(false);
   const saves = useRef(0);
   // The saved query just opened, to run once its database is picked.
@@ -299,10 +314,10 @@ export function ExplorePage({ user }: { user: Me }) {
       if (current.current !== id) return;
       current.current = undefined;
       runs.current += 1;
-      setOutcome({ answer, connectionId, sql: text, n: runs.current });
+      setOutcome({ answer, connectionId, fdw, sql: text, n: runs.current });
       setStatus("idle");
     };
-    runQuery(connectionId, text).then(
+    runOn(connectionId, fdw, text).then(
       (result) => {
         settle({ kind: "done", result });
       },
@@ -365,7 +380,7 @@ export function ExplorePage({ user }: { user: Me }) {
     page.current = id;
     setPaging({ kind: "loading" });
     const { n } = shown;
-    runQuery(shown.connectionId, shown.sql, result.rows.length).then(
+    runOn(shown.connectionId, shown.fdw, shown.sql, result.rows.length).then(
       (next) => {
         if (page.current !== id) return;
         page.current = undefined;
@@ -440,7 +455,9 @@ export function ExplorePage({ user }: { user: Me }) {
                 onOpen={(t) => {
                   openings.current += 1;
                   setFunctionError(undefined);
-                  const text = `select * from ${sqlTableName(t)}`;
+                  const text = `select * from ${sqlTableName(
+                    fdw ? { ...t, schema: `${connection.name}__${t.schema}` } : t,
+                  )}`;
                   history.keep(sql);
                   setSql(text);
                   // A table's rows are for reading, whatever the last result was switched to.
@@ -566,18 +583,39 @@ export function ExplorePage({ user }: { user: Me }) {
                   <IconButton
                     label="Save"
                     icon={<SaveIcon />}
-                    disabled={!unsaved || !connection || !sql.trim() || saving.kind === "saving"}
+                    disabled={
+                      fdw || !unsaved || !connection || !sql.trim() || saving.kind === "saving"
+                    }
                     onClick={saveChanges}
                   />
                 ) : null}
                 <IconButton
                   label={savedQuery ? "Save as…" : "Save…"}
                   icon={savedQuery ? <CopyPlusIcon /> : <SaveIcon />}
-                  disabled={!connection || !sql.trim()}
+                  disabled={fdw || !connection || !sql.trim()}
                   onClick={() => {
                     setSaveDialog(true);
                   }}
                 />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 font-mono text-xs transition-colors hover:bg-muted">
+                      <input
+                        type="checkbox"
+                        checked={fdw}
+                        className="size-3.5 cursor-pointer accent-foreground"
+                        onChange={(event) => {
+                          setFdw(event.target.checked);
+                        }}
+                      />
+                      fdw
+                    </label>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-72">
+                    Run on every database at once, through postgres_fdw. Write each table as
+                    database__schema.table.
+                  </TooltipContent>
+                </Tooltip>
                 {/* Keyed by what it says, so each change fades in; the hint as the page opens
                     fades in with the page. */}
                 <span

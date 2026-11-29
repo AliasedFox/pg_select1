@@ -23,9 +23,9 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'6c8637c4a79aac05b7f0afc2952d16bc072526f518481461b9a7cd99fc7f8657'>;
+  StorageHashBase<'60c40b3dbea5f43700d18cc987ee766bbf4108384f76d5f711b577cb2053ef0d'>;
 export type ExecutionHash =
-  ExecutionHashBase<'3d46110e1280628ad81e03626c8819701575e54361c882515b4538fccf0c3fe3'>;
+  ExecutionHashBase<'9df9bad7ec966a259737d9d8afe611a0ecf50f49f2ea956fb7838f406a4703c1'>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
 
@@ -290,6 +290,9 @@ type FieldTypeOverrides = {
           readonly input: 'personal' | 'global';
         };
       };
+      readonly FdwBuild: {
+        readonly action: { readonly output: 'build' | 'drop'; readonly input: 'build' | 'drop' };
+      };
       readonly SavedQuery: {
         readonly chartKind: {
           readonly output: 'bar' | 'line' | 'area' | 'pie';
@@ -346,6 +349,9 @@ type ColumnTypeOverrides = {
         readonly output: 'personal' | 'global';
         readonly input: 'personal' | 'global';
       };
+    };
+    readonly fdw_builds: {
+      readonly action: { readonly output: 'build' | 'drop'; readonly input: 'build' | 'drop' };
     };
     readonly saved_queries: {
       readonly chart_kind: {
@@ -410,6 +416,8 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['Connection']['createdAt'];
     database: FieldOutputTypes['public']['Connection']['database'];
     encryptedPassword: FieldOutputTypes['public']['Connection']['encryptedPassword'];
+    fdwHostOverride: FieldOutputTypes['public']['Connection']['fdwHostOverride'];
+    fdwPortOverride: FieldOutputTypes['public']['Connection']['fdwPortOverride'];
     host: FieldOutputTypes['public']['Connection']['host'];
     id: FieldOutputTypes['public']['Connection']['id'];
     name: FieldOutputTypes['public']['Connection']['name'];
@@ -441,6 +449,18 @@ export namespace Models {
     dashboard: public_Dashboard;
     savedQuery: public_SavedQuery | null;
     readonly [RelationKeys]?: 'dashboard' | 'savedQuery';
+  };
+  export type public_FdwBuild = {
+    action: FieldOutputTypes['public']['FdwBuild']['action'];
+    connectionId: FieldOutputTypes['public']['FdwBuild']['connectionId'];
+    connectionName: FieldOutputTypes['public']['FdwBuild']['connectionName'];
+    createdAt: FieldOutputTypes['public']['FdwBuild']['createdAt'];
+    hash: FieldOutputTypes['public']['FdwBuild']['hash'];
+    id: FieldOutputTypes['public']['FdwBuild']['id'];
+    settingsAt: FieldOutputTypes['public']['FdwBuild']['settingsAt'];
+    tableCount: FieldOutputTypes['public']['FdwBuild']['tableCount'];
+    connection: public_Connection | null;
+    readonly [RelationKeys]?: 'connection';
   };
   export type public_SavedQuery = {
     chartKind: FieldOutputTypes['public']['SavedQuery']['chartKind'];
@@ -511,6 +531,7 @@ export declare const models: {
     Connection: Models.public_Connection;
     Dashboard: Models.public_Dashboard;
     DashboardItem: Models.public_DashboardItem;
+    FdwBuild: Models.public_FdwBuild;
     SavedQuery: Models.public_SavedQuery;
     SavedQueryConnection: Models.public_SavedQueryConnection;
     Session: Models.public_Session;
@@ -666,6 +687,18 @@ type ContractBase = Omit<
                 readonly encrypted_password: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly fdw_host_override: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly fdw_port_override: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
                   readonly nullable: true;
                   readonly many: false;
                 };
@@ -885,6 +918,90 @@ type ContractBase = Omit<
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'users';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly fdw_builds: {
+              columns: {
+                readonly action: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly connection_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly connection_name: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly created_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly hash: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly settings_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly table_count: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'fdw_builds_connection_id_idx_6326007a';
+                  readonly prefix: 'fdw_builds_connection_id_idx';
+                  readonly columns: readonly ['connection_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'fdw_builds_connection_name_created_at_idx_d0e68726';
+                  readonly prefix: 'fdw_builds_connection_name_created_at_idx';
+                  readonly columns: readonly ['connection_name', 'created_at'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'fdw_builds';
+                    readonly columns: readonly ['connection_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'connections';
                     readonly columns: readonly ['id'];
                   };
                 },
@@ -1298,6 +1415,10 @@ type ContractBase = Omit<
               readonly kind: 'valueSet';
               readonly values: readonly ['bar', 'line', 'area', 'pie'];
             };
+            readonly FdwAction: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['build', 'drop'];
+            };
             readonly QueryDisplay: {
               readonly kind: 'valueSet';
               readonly values: readonly ['table', 'chart', 'number'];
@@ -1342,6 +1463,7 @@ type ContractBase = Omit<
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'Dashboard';
     };
+    readonly fdw_builds: { readonly namespace: 'public' & NamespaceId; readonly model: 'FdwBuild' };
     readonly saved_queries: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'SavedQuery';
@@ -1482,6 +1604,14 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly fdwHostOverride: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly fdwPortOverride: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
               readonly host: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -1527,6 +1657,8 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly database: { readonly column: 'database' };
                 readonly encryptedPassword: { readonly column: 'encrypted_password' };
+                readonly fdwHostOverride: { readonly column: 'fdw_host_override' };
+                readonly fdwPortOverride: { readonly column: 'fdw_port_override' };
                 readonly host: { readonly column: 'host' };
                 readonly id: { readonly column: 'id' };
                 readonly name: { readonly column: 'name' };
@@ -1665,6 +1797,78 @@ type ContractBase = Omit<
                 readonly position: { readonly column: 'position' };
                 readonly savedQueryId: { readonly column: 'saved_query_id' };
                 readonly title: { readonly column: 'title' };
+              };
+            };
+          };
+          readonly FdwBuild: {
+            readonly fields: {
+              readonly action: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly connectionId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly connectionName: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly hash: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly settingsAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly tableCount: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+            };
+            readonly relations: {
+              readonly connection: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Connection';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['connectionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'fdw_builds';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly action: { readonly column: 'action' };
+                readonly connectionId: { readonly column: 'connection_id' };
+                readonly connectionName: { readonly column: 'connection_name' };
+                readonly createdAt: { readonly column: 'created_at' };
+                readonly hash: { readonly column: 'hash' };
+                readonly id: { readonly column: 'id' };
+                readonly settingsAt: { readonly column: 'settings_at' };
+                readonly tableCount: { readonly column: 'table_count' };
               };
             };
           };
@@ -2029,6 +2233,13 @@ type ContractBase = Omit<
               { readonly name: 'pie'; readonly value: 'pie' },
             ];
           };
+          readonly FdwAction: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'build'; readonly value: 'build' },
+              { readonly name: 'drop'; readonly value: 'drop' },
+            ];
+          };
           readonly QueryDisplay: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
@@ -2075,6 +2286,10 @@ type ContractBase = Omit<
             { readonly name: 'line'; readonly value: 'line' },
             { readonly name: 'area'; readonly value: 'area' },
             { readonly name: 'pie'; readonly value: 'pie' },
+          ];
+          readonly FdwAction: readonly [
+            { readonly name: 'build'; readonly value: 'build' },
+            { readonly name: 'drop'; readonly value: 'drop' },
           ];
           readonly QueryDisplay: readonly [
             { readonly name: 'table'; readonly value: 'table' },
@@ -2253,6 +2468,26 @@ type ContractBase = Omit<
           readonly ref: {
             readonly entry: 'dashboards';
             readonly field: 'updated_at';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: {
+            readonly id: 'timestampNow';
+            readonly kind: 'generator';
+            readonly params: { readonly precision: 3 };
+          };
+          readonly ref: {
+            readonly entry: 'fdw_builds';
+            readonly field: 'created_at';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv7'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'fdw_builds';
+            readonly field: 'id';
             readonly namespace: 'public';
           };
         },

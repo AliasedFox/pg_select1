@@ -79,3 +79,14 @@ export function runQuery(connectionId: string, sql: string, offset = 0): Promise
     ...(offset > 0 && { offset }),
   });
 }
+
+/**
+ * Asks the API to run one SQL statement on every connection at once, through postgres_fdw, with
+ * each table written as `<connection>__<schema>.<table>`, and answers as {@link runQuery}.
+ */
+export function runFdwQuery(sql: string, offset = 0): Promise<QueryResult> {
+  return callApi("POST", "/api/explore/fdw-query", queryResult, {
+    sql,
+    ...(offset > 0 && { offset }),
+  });
+}

@@ -75,6 +75,8 @@ export const connections: Connection[] = [
     name: "billing",
     host: "billing.internal",
     port: 5432,
+    fdwHostOverride: null,
+    fdwPortOverride: null,
     database: "billing",
     username: "reader",
     hasPassword: true,
@@ -88,6 +90,8 @@ export const connections: Connection[] = [
     name: "shop",
     host: "localhost",
     port: 5432,
+    fdwHostOverride: null,
+    fdwPortOverride: null,
     database: "shop",
     username: "postgres",
     hasPassword: true,
@@ -437,6 +441,7 @@ export const handlers = [
   http.get("/api/explore/connections/:id/catalog", () => HttpResponse.json(catalog)),
   http.get("/api/explore/connections/:id/structure", () => HttpResponse.json(customerStructure)),
   http.post("/api/explore/connections/:id/query", () => HttpResponse.json(queryRows)),
+  http.post("/api/explore/fdw-query", () => HttpResponse.json(queryRows)),
   http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries })),
   http.get("/api/saved-queries/:id", ({ params }) => {
     const found = savedQueries.find((q) => q.id === params.id);
@@ -519,10 +524,14 @@ export const handlers = [
   http.delete("/api/dashboards/:id", () => new HttpResponse(null, { status: 204 })),
   http.get("/api/connections", () => HttpResponse.json({ connections })),
   http.post("/api/connections", async ({ request }) => {
-    const { password, ...body } = createConnectionRequest.parse(await request.json());
+    const { password, fdwHostOverride, fdwPortOverride, ...body } = createConnectionRequest.parse(
+      await request.json(),
+    );
     const created: Connection = {
       id: "0199a1b2-0000-7000-8000-0000000000c9",
       ...body,
+      fdwHostOverride: fdwHostOverride ?? null,
+      fdwPortOverride: fdwPortOverride ?? null,
       hasPassword: password !== undefined,
       createdAt: "2026-01-04T09:00:00.000Z",
       updatedAt: "2026-01-04T09:00:00.000Z",

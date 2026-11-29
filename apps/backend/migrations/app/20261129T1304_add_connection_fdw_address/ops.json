@@ -1,0 +1,122 @@
+[
+  {
+    "id": "column.public.connections.fdw_host",
+    "label": "Add column \"fdw_host\" to \"connections\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "fdw_host",
+        "table": "connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"fdw_host\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw_host\" on \"connections\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"fdw_host\"",
+        "sql": "ALTER TABLE \"public\".\"connections\" ADD COLUMN \"fdw_host\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"fdw_host\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw_host\" on \"connections\""
+        }
+      },
+      {
+        "description": "verify column \"fdw_host\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.connections.fdw_port",
+    "label": "Add column \"fdw_port\" to \"connections\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "fdw_port",
+        "table": "connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"fdw_port\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw_port\" on \"connections\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"fdw_port\"",
+        "sql": "ALTER TABLE \"public\".\"connections\" ADD COLUMN \"fdw_port\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"fdw_port\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw_port\" on \"connections\""
+        }
+      },
+      {
+        "description": "verify column \"fdw_port\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port",
+          "integer"
+        ]
+      }
+    ]
+  }
+]

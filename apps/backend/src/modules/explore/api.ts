@@ -4,6 +4,7 @@ import { z } from "zod";
 import { type Endpoint, parseRequest } from "../../endpoint";
 import { listExplorableConnections } from "../connection/service";
 import { catalogOf, listTables } from "./catalog";
+import { runFdwQuery } from "./fdw";
 import { defineFunction, describeTable, readTable, runQuery } from "./service";
 
 const connectionParams = z.object({ id: z.uuid({ message: "There's no such connection" }) });
@@ -25,8 +26,9 @@ const functionQuery = z.object({
  * an admin, the visible ones for anyone else), a connection's tables and functions, the same
  * with every table's columns, from memory, for the SQL editor to complete, a table's
  * rows and how it's made (its columns, constraints, indexes and triggers), a function's
- * definition, and running a query of their own on one. It all runs directly on the connection's
- * database, read-only.
+ * definition, and running a query of their own on one, or on every one at once with fdw. It all
+ * runs directly on the connection's database, read-only, but an fdw query, which runs in the fdw
+ * database through postgres_fdw.
  */
 export const endpoints: Endpoint[] = [
   {
@@ -93,6 +95,15 @@ export const endpoints: Endpoint[] = [
       const { id } = parseRequest(connectionParams, req.params);
       const { sql, offset } = parseRequest(runQueryRequest, req.body);
       res.json(await runQuery(id, sql, user, offset));
+    },
+  },
+  {
+    method: "post",
+    path: "/api/explore/fdw-query",
+    access: "user",
+    handler: async (req, res, user) => {
+      const { sql, offset } = parseRequest(runQueryRequest, req.body);
+      res.json(await runFdwQuery(sql, user, offset));
     },
   },
 ];

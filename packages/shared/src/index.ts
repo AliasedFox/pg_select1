@@ -148,13 +148,18 @@ export const connectionName = z
 
 /**
  * A connection as an admin sees it in `GET /api/connections`: where its database is and who it
- * connects as, but never its password, only whether it has one.
+ * connects as, but never its password, only whether it has one. `fdwHostOverride` and
+ * `fdwPortOverride` are usually `null`: they override `host` and `port` for fdw queries only, when
+ * pg_select1's database server, which makes their connections, reaches the database at another
+ * address than the API does, such as a Docker service name.
  */
 export const connection = z.object({
   id: z.string(),
   name: z.string(),
   host: z.string(),
   port: z.number().int(),
+  fdwHostOverride: z.string().nullable(),
+  fdwPortOverride: z.number().int().nullable(),
   database: z.string(),
   username: z.string(),
   hasPassword: z.boolean(),
@@ -179,6 +184,19 @@ const target = {
   sslMode,
 };
 
+// The overrides of a connection's host and port for fdw queries. A blank one is none, so a form's
+// empty field can be sent as it is.
+const fdwAddress = {
+  fdwHostOverride: z
+    .string()
+    .trim()
+    .max(255)
+    .nullable()
+    .optional()
+    .transform((value) => (value === "" ? null : value)),
+  fdwPortOverride: z.number().int().min(1).max(65_535).nullable().optional(),
+};
+
 // A blank password is no password, so a form's empty field can be sent as it is.
 const password = z
   .string()
@@ -193,6 +211,7 @@ const password = z
 export const createConnectionRequest = z.object({
   name: connectionName,
   ...target,
+  ...fdwAddress,
   password,
   visible: z.boolean().default(false),
 });
@@ -202,12 +221,14 @@ export type CreateConnectionRequest = z.input<typeof createConnectionRequest>;
 
 /**
  * The body of `PATCH /api/connections/:id`: the fields to change. A missing or blank `password`
- * keeps the saved one.
+ * keeps the saved one, and a blank or `null` `fdwHostOverride` or `fdwPortOverride` removes that
+ * override.
  */
 export const updateConnectionRequest = z.object({
   name: connectionName.optional(),
   host: target.host.optional(),
   port: target.port.optional(),
+  ...fdwAddress,
   database: target.database.optional(),
   username: target.username.optional(),
   sslMode: sslMode.optional(),
@@ -429,7 +450,8 @@ export const MAX_QUERY_ROWS = 10_000;
 
 /**
  * What `POST /api/explore/connections/:id/query` takes: one SQL statement to run, and how many
- * of its rows to skip, for a page past the first.
+ * of its rows to skip, for a page past the first. `POST /api/explore/fdw-query` takes the same,
+ * for a statement on every connection at once, written as `<connection>__<schema>.<table>`.
  */
 export const runQueryRequest = z.object({
   sql: querySql,

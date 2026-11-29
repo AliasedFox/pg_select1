@@ -20,6 +20,10 @@
       "model": "Dashboard",
       "namespace": "public"
     },
+    "fdw_builds": {
+      "model": "FdwBuild",
+      "namespace": "public"
+    },
     "saved_queries": {
       "model": "SavedQuery",
       "namespace": "public"
@@ -67,6 +71,19 @@
               {
                 "name": "pie",
                 "value": "pie"
+              }
+            ]
+          },
+          "FdwAction": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "build",
+                "value": "build"
+              },
+              {
+                "name": "drop",
+                "value": "drop"
               }
             ]
           },
@@ -349,6 +366,20 @@
                   "kind": "scalar"
                 }
               },
+              "fdwHostOverride": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "fdwPortOverride": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
               "host": {
                 "nullable": false,
                 "type": {
@@ -426,6 +457,12 @@
                 },
                 "encryptedPassword": {
                   "column": "encrypted_password"
+                },
+                "fdwHostOverride": {
+                  "column": "fdw_host_override"
+                },
+                "fdwPortOverride": {
+                  "column": "fdw_port_override"
                 },
                 "host": {
                   "column": "host"
@@ -668,6 +705,126 @@
               },
               "namespaceId": "public",
               "table": "dashboard_items"
+            }
+          },
+          "FdwBuild": {
+            "fields": {
+              "action": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "FdwAction",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
+              "connectionId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "connectionName": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "hash": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "settingsAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "tableCount": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "connection": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "connectionId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Connection",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "action": {
+                  "column": "action"
+                },
+                "connectionId": {
+                  "column": "connection_id"
+                },
+                "connectionName": {
+                  "column": "connection_name"
+                },
+                "createdAt": {
+                  "column": "created_at"
+                },
+                "hash": {
+                  "column": "hash"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "settingsAt": {
+                  "column": "settings_at"
+                },
+                "tableCount": {
+                  "column": "table_count"
+                }
+              },
+              "namespaceId": "public",
+              "table": "fdw_builds"
             }
           },
           "SavedQuery": {
@@ -1411,6 +1568,16 @@
                   "dataType": "pg/text",
                   "nullable": true
                 },
+                "fdw_host_override": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "fdw_port_override": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": true
+                },
                 "host": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -1674,6 +1841,116 @@
                   ],
                   "name": "dashboards_owner_id_idx_ade9f347",
                   "prefix": "dashboards_owner_id_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
+            "fdw_builds": {
+              "checks": [
+                {
+                  "expression": "\"action\" IN ('build', 'drop')",
+                  "name": "fdw_builds_action_check_8080a8cf",
+                  "prefix": "fdw_builds_action_check"
+                }
+              ],
+              "columns": {
+                "action": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "FdwAction",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "connection_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "connection_name": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "created_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "hash": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "settings_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "table_count": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": true
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "fdw_builds_connection_id_idx_6326007a"
+                  },
+                  "onDelete": "setNull",
+                  "source": {
+                    "columns": [
+                      "connection_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "fdw_builds"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "connections"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "connection_id"
+                  ],
+                  "name": "fdw_builds_connection_id_idx_6326007a",
+                  "prefix": "fdw_builds_connection_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "connection_name",
+                    "created_at"
+                  ],
+                  "name": "fdw_builds_connection_name_created_at_idx_d0e68726",
+                  "prefix": "fdw_builds_connection_name_created_at_idx",
                   "unique": false
                 }
               ],
@@ -2225,6 +2502,13 @@
                 "pie"
               ]
             },
+            "FdwAction": {
+              "kind": "valueSet",
+              "values": [
+                "build",
+                "drop"
+              ]
+            },
             "QueryDisplay": {
               "kind": "valueSet",
               "values": [
@@ -2270,10 +2554,10 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "6c8637c4a79aac05b7f0afc2952d16bc072526f518481461b9a7cd99fc7f8657"
+    "storageHash": "60c40b3dbea5f43700d18cc987ee766bbf4108384f76d5f711b577cb2053ef0d"
   },
   "execution": {
-    "executionHash": "3d46110e1280628ad81e03626c8819701575e54361c882515b4538fccf0c3fe3",
+    "executionHash": "9df9bad7ec966a259737d9d8afe611a0ecf50f49f2ea956fb7838f406a4703c1",
     "mutations": {
       "defaults": [
         {
@@ -2422,6 +2706,31 @@
           "ref": {
             "entry": "dashboards",
             "field": "updated_at",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator",
+            "params": {
+              "precision": 3
+            }
+          },
+          "ref": {
+            "entry": "fdw_builds",
+            "field": "created_at",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv7",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "fdw_builds",
+            "field": "id",
             "namespace": "public"
           }
         },

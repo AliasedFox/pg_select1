@@ -66,6 +66,14 @@ const ChartKind = enumType(
   member("pie", "pie"),
 );
 
+/** What happened to a connection's foreign tables in `pg_select1_fdw`: built, or dropped. */
+const FdwAction = enumType(
+  "FdwAction",
+  { codecId: "pg/text@1" },
+  member("build", "build"),
+  member("drop", "drop"),
+);
+
 /**
  * The schema of pg_select1's own database, every table in the `public` schema.
  *
@@ -158,12 +166,17 @@ export const contract = defineContract(
     // A target database people explore and alert on. Only admins see the credentials' fields,
     // and the password never leaves the API: it's AES-GCM ciphertext (`src/crypto.ts`).
     // Non-admins can use a connection only once an admin makes it visible.
+    // `fdwHostOverride` and `fdwPortOverride` are usually empty: they override `host` and `port`
+    // for fdw queries only, when pg_select1's database server, which makes their connections,
+    // reaches the target at another address than the API does (`docs/queries.md`).
     const Connection = model("Connection", {
       fields: {
         id: Id,
         name: field.column(type.String()).unique(),
         host: field.column(type.String()),
         port: field.column(type.Int()),
+        fdwHostOverride: field.column(type.String()).optional(),
+        fdwPortOverride: field.column(type.Int()).optional(),
         database: field.column(type.String()),
         username: field.column(type.String()),
         encryptedPassword: field.column(type.String()).optional(),
@@ -288,8 +301,36 @@ export const contract = defineContract(
       checks: [check({ expression: sql`id = 1`, name: "settings_one_row" })],
     });
 
+    // Each time a connection's foreign tables in `pg_select1_fdw` were built or dropped, kept 90
+    // days (`docs/queries.md`). Its latest row for a connection says whether they're current: a
+    // build from the catalog `hash` and the connection's settings as of `settingsAt`. It keeps
+    // the connection's name, so a row outlives its connection.
+    const FdwBuild = model("FdwBuild", {
+      fields: {
+        id: Id,
+        action: field.namedType(FdwAction),
+        connectionId: field.column(type.Uuid()).optional(),
+        connectionName: field.column(type.String()),
+        hash: field.column(type.String()).optional(),
+        settingsAt: field.column(type.DateTime()).optional(),
+        tableCount: field.column(type.Int()).optional(),
+        createdAt: CreatedAt,
+      },
+      relations: {
+        connection: rel
+          .belongsTo(Connection, { from: "connectionId", to: "id" })
+          .sql({ fk: { onDelete: "setNull" } }),
+      },
+    }).sql(({ cols, constraints }) => ({
+      table: "fdw_builds",
+      indexes: [
+        constraints.index([cols.connectionName, cols.createdAt]),
+        constraints.index([cols.connectionId]),
+      ],
+    }));
+
     return {
-      enums: { Role, Theme, SslMode, QueryScope, QueryDisplay, ChartKind },
+      enums: { Role, Theme, SslMode, QueryScope, QueryDisplay, ChartKind, FdwAction },
       models: {
         User,
         Session,
@@ -301,6 +342,7 @@ export const contract = defineContract(
         Dashboard,
         DashboardItem,
         Setting,
+        FdwBuild,
       },
     };
   },

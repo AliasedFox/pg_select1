@@ -1,10 +1,12 @@
-# The local stack: `bun run up` starts it with hot reload (`docker compose watch`).
+# The local stack: `bun run up` starts it with hot reload (`docker compose up --watch`), and Ctrl+C
+# stops it.
 # Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026, pgweb 8091.
 name: pg_select1
 
 services:
-  # pg_select1's own database. Postgres reserves role names starting with `pg_`, so its role is
-  # `select1`. The image ships postgres_fdw; the role is a superuser here, so it can create it.
+  # pg_select1's two databases: its own, `pg_select1`, and `pg_select1_fdw` for fdw queries, with
+  # postgres_fdw in it (`docs/queries.md`), both made the first time the volume is empty. Postgres
+  # reserves role names starting with `pg_`, so its role is `select1`.
   db:
     image: postgres:17-alpine
     environment:
@@ -15,6 +17,9 @@ services:
       - "5440:5432"
     volumes:
       - db:/var/lib/postgresql/data
+    configs:
+      - source: fdw-database
+        target: /docker-entrypoint-initdb.d/fdw-database.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U select1 -d pg_select1"]
       interval: 2s
@@ -86,3 +91,12 @@ services:
 
 volumes:
   db:
+
+configs:
+  # Run by the image as `select1` when it sets up an empty volume, so pg_select1 needn't create
+  # the database or the extension itself, which take CREATEDB and a superuser.
+  fdw-database:
+    content: |
+      CREATE DATABASE pg_select1_fdw;
+      \connect pg_select1_fdw
+      CREATE EXTENSION postgres_fdw;

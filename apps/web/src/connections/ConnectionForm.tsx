@@ -34,6 +34,8 @@ interface Fields {
   name: string;
   host: string;
   port: string;
+  fdwHostOverride: string;
+  fdwPortOverride: string;
   database: string;
   username: string;
   password: string;
@@ -46,6 +48,11 @@ function fieldsOf(connection: Connection | undefined): Fields {
     name: connection?.name ?? "",
     host: connection?.host ?? "",
     port: String(connection?.port ?? 5432),
+    fdwHostOverride: connection?.fdwHostOverride ?? "",
+    fdwPortOverride:
+      connection?.fdwPortOverride === null || connection?.fdwPortOverride === undefined
+        ? ""
+        : String(connection.fdwPortOverride),
     database: connection?.database ?? "",
     username: connection?.username ?? "",
     password: "",
@@ -145,7 +152,15 @@ export function ConnectionForm({
     setBusy(true);
     setError(null);
     try {
-      const input = { ...target, name: fields.name, visible: fields.visible };
+      const input = {
+        ...target,
+        name: fields.name,
+        visible: fields.visible,
+        // Blank, pg_select1's database reaches it at the host and port above.
+        fdwHostOverride: fields.fdwHostOverride.trim() || null,
+        fdwPortOverride:
+          fields.fdwPortOverride.trim() === "" ? null : Number(fields.fdwPortOverride),
+      };
       const saved = connection
         ? await updateConnection(connection.id, input)
         : await createConnection(input);
@@ -192,7 +207,7 @@ export function ConnectionForm({
           }}
         />
         <p className="text-xs text-muted-foreground">
-          Lowercase letters, digits and _. Queries across connections use it as a schema.
+          Lowercase letters, digits and _. fdw queries name its tables name__schema.table.
         </p>
       </div>
       <div className="grid grid-cols-[1fr_7rem] gap-4">
@@ -224,6 +239,38 @@ export function ConnectionForm({
         <p className="col-span-2 -mt-2 text-xs text-muted-foreground">
           As pg_select1's server reaches it. From inside Docker, your machine is
           host.docker.internal.
+        </p>
+      </div>
+      <div className="grid grid-cols-[1fr_7rem] gap-4">
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-fdw-host-override`}>fdw host override</Label>
+          <Input
+            id={`${id}-fdw-host-override`}
+            placeholder={fields.host || "Same as above"}
+            value={fields.fdwHostOverride}
+            onChange={(e) => {
+              change({ fdwHostOverride: e.target.value });
+            }}
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-fdw-port-override`}>Port</Label>
+          <Input
+            id={`${id}-fdw-port-override`}
+            aria-label="fdw port override"
+            type="number"
+            min={1}
+            max={65535}
+            placeholder={fields.port}
+            value={fields.fdwPortOverride}
+            onChange={(e) => {
+              change({ fdwPortOverride: e.target.value });
+            }}
+          />
+        </div>
+        <p className="col-span-2 -mt-2 text-xs text-muted-foreground">
+          Usually empty. fdw queries connect from pg_select1's database server, so set these when
+          that server reaches this database at another address, such as a Docker service name.
         </p>
       </div>
       <div className="grid gap-2">

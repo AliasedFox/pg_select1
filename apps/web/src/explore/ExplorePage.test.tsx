@@ -1234,3 +1234,26 @@ test("saves a new query shown as its result is, with the chart's kind", async ()
   });
   expect(sent).toEqual({ type: "chart", kind: "line" });
 });
+
+test("with fdw checked, runs the query on every database at once", async () => {
+  const asked: unknown[] = [];
+  server.use(
+    http.post("/api/explore/fdw-query", async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json(queryRows);
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/explore?connection=shop");
+
+  await user.click(await screen.findByRole("checkbox", { name: "fdw" }));
+  const tables = await screen.findByRole("navigation", { name: "Tables" });
+  await user.click(within(tables).getByRole("button", { name: "open_orders" }));
+
+  expect(await screen.findByRole("table", { name: "Result" })).toBeDefined();
+  expect(asked.map((body) => runQueryRequest.parse(body).sql)).toEqual([
+    'select * from "shop__reporting"."open_orders"',
+  ]);
+  // Not saved yet: a saved query runs on one database.
+  expect(screen.getByRole("button", { name: "Save…" })).toHaveProperty("disabled", true);
+});

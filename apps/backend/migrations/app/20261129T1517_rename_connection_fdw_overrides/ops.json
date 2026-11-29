@@ -1,0 +1,154 @@
+[
+  {
+    "id": "renameColumn.connections.fdw_host",
+    "label": "Rename column \"connections\".\"fdw_host\" to \"fdw_host_override\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "fdw_host_override",
+        "table": "connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"fdw_host\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw_host\" on \"connections\""
+        }
+      },
+      {
+        "description": "ensure column \"fdw_host_override\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host_override"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw_host_override\" on \"connections\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename column \"fdw_host\" to \"fdw_host_override\"",
+        "sql": "ALTER TABLE \"public\".\"connections\" RENAME COLUMN \"fdw_host\" TO \"fdw_host_override\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"fdw_host_override\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host_override"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw_host_override\" on \"connections\""
+        }
+      },
+      {
+        "description": "verify column \"fdw_host\" no longer exists",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_host"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw_host\" on \"connections\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "renameColumn.connections.fdw_port",
+    "label": "Rename column \"connections\".\"fdw_port\" to \"fdw_port_override\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "fdw_port_override",
+        "table": "connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"fdw_port\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw_port\" on \"connections\""
+        }
+      },
+      {
+        "description": "ensure column \"fdw_port_override\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port_override"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw_port_override\" on \"connections\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename column \"fdw_port\" to \"fdw_port_override\"",
+        "sql": "ALTER TABLE \"public\".\"connections\" RENAME COLUMN \"fdw_port\" TO \"fdw_port_override\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"fdw_port_override\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port_override"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw_port_override\" on \"connections\""
+        }
+      },
+      {
+        "description": "verify column \"fdw_port\" no longer exists",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "fdw_port"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw_port\" on \"connections\""
+        }
+      }
+    ]
+  }
+]

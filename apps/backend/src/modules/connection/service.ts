@@ -14,6 +14,7 @@ import type { SessionUser } from "../../auth";
 import { decryptSecret, encryptSecret } from "../../crypto";
 import { db } from "../../db";
 import { HttpError } from "../../endpoint";
+import { dropForeignTables, type FdwTarget } from "../../fdw";
 import { clientConfig, closeTarget, type PooledTarget, type Target } from "../../targets";
 
 const connectionFields = [
@@ -21,6 +22,8 @@ const connectionFields = [
   "name",
   "host",
   "port",
+  "fdwHostOverride",
+  "fdwPortOverride",
   "database",
   "username",
   "encryptedPassword",
@@ -35,6 +38,8 @@ interface ConnectionRow {
   name: string;
   host: string;
   port: number;
+  fdwHostOverride: string | null;
+  fdwPortOverride: number | null;
   database: string;
   username: string;
   encryptedPassword: string | null;
@@ -53,6 +58,8 @@ function toConnection(row: ConnectionRow): Connection {
     name: row.name,
     host: row.host,
     port: row.port,
+    fdwHostOverride: row.fdwHostOverride,
+    fdwPortOverride: row.fdwPortOverride,
     database: row.database,
     username: row.username,
     hasPassword: row.encryptedPassword !== null,
@@ -89,6 +96,18 @@ function targetOf(row: ConnectionRow): Target {
     username: row.username,
     password: row.encryptedPassword === null ? undefined : decryptSecret(row.encryptedPassword),
     sslMode: row.sslMode,
+  };
+}
+
+// A connection's pool settings, with its password decrypted, and where pg_select1's database
+// reaches it. Throws as {@link targetOf}.
+function fdwTargetOf(row: ConnectionRow): FdwTarget {
+  return {
+    id: row.id,
+    name: row.name,
+    target: targetOf(row),
+    updatedAt: row.updatedAt,
+    fdwAddress: { host: row.fdwHostOverride ?? row.host, port: row.fdwPortOverride ?? row.port },
   };
 }
 
@@ -175,9 +194,11 @@ export async function createConnection(
   input: z.output<typeof createConnectionRequest>,
 ): Promise<Connection> {
   await ensureNameIsFree(input.name);
-  const { password, ...settings } = input;
+  const { password, fdwHostOverride, fdwPortOverride, ...settings } = input;
   const row = await db.orm.public.Connection.select(...connectionFields).create({
     ...settings,
+    fdwHostOverride: fdwHostOverride ?? null,
+    fdwPortOverride: fdwPortOverride ?? null,
     ...(password === undefined ? {} : { encryptedPassword: encryptSecret(password) }),
   });
   return toConnection(row);
@@ -185,7 +206,8 @@ export async function createConnection(
 
 /**
  * Changes a connection's settings, its password only when a new one is given, and whether it's
- * visible.
+ * visible, and drops its foreign tables, which the next fdw query builds again from the new
+ * settings.
  *
  * @throws {HttpError} a 404 when there's no such connection, and a 409 when another one has the
  *   new name.
@@ -194,16 +216,29 @@ export async function updateConnection(
   id: string,
   changes: z.output<typeof updateConnectionRequest>,
 ): Promise<Connection> {
-  await findConnection(id);
+  const before = await findConnection(id);
   if (changes.name !== undefined) await ensureNameIsFree(changes.name, id);
 
-  const { name, host, port, database, username, sslMode, password, visible } = changes;
+  const {
+    name,
+    host,
+    port,
+    fdwHostOverride,
+    fdwPortOverride,
+    database,
+    username,
+    sslMode,
+    password,
+    visible,
+  } = changes;
   const updated = await db.orm.public.Connection.where({ id })
     .select(...connectionFields)
     .update({
       ...(name === undefined ? {} : { name }),
       ...(host === undefined ? {} : { host }),
       ...(port === undefined ? {} : { port }),
+      ...(fdwHostOverride === undefined ? {} : { fdwHostOverride }),
+      ...(fdwPortOverride === undefined ? {} : { fdwPortOverride }),
       ...(database === undefined ? {} : { database }),
       ...(username === undefined ? {} : { username }),
       ...(sslMode === undefined ? {} : { sslMode }),
@@ -212,18 +247,21 @@ export async function updateConnection(
     });
   if (!updated) throw new HttpError(404, "There's no such connection");
   await closeTarget(id);
+  await dropForeignTables(before.name, id);
   return toConnection(updated);
 }
 
 /**
- * Deletes a connection and its encrypted password, and closes its pool.
+ * Deletes a connection and its encrypted password, closes its pool, and drops its foreign tables,
+ * with the user mapping's copy of its password.
  *
  * @throws {HttpError} a 404 when there's no such connection.
  */
 export async function deleteConnection(id: string): Promise<void> {
-  await findConnection(id);
+  const row = await findConnection(id);
   await db.orm.public.Connection.where({ id }).delete();
   await closeTarget(id);
+  await dropForeignTables(row.name);
 }
 
 /**
@@ -271,8 +309,13 @@ export async function explorableTarget(id: string, user: SessionUser): Promise<P
   if (!row.visible && user.role !== "admin") {
     throw new HttpError(404, "There's no such connection");
   }
+  return decrypted(row);
+}
+
+// A connection's target, saying as an HTTP error when its password can't be decrypted.
+function decrypted(row: ConnectionRow): FdwTarget {
   try {
-    return { id: row.id, name: row.name, target: targetOf(row), updatedAt: row.updatedAt };
+    return fdwTargetOf(row);
   } catch {
     throw new HttpError(
       500,
@@ -282,19 +325,37 @@ export async function explorableTarget(id: string, user: SessionUser): Promise<P
 }
 
 /**
+ * Answers the visible connections, each with its password decrypted and where pg_select1's
+ * database server reaches it, for an fdw query. Hidden ones are left out, for admins too: every fdw
+ * query runs as the one `select1_query` role, so what one person's query can read, anyone's can.
+ * Those whose password can't be decrypted are left out too.
+ */
+export async function listVisibleTargets(): Promise<FdwTarget[]> {
+  return decryptable(
+    await db.orm.public.Connection.select(...connectionFields)
+      .where({ visible: true })
+      .all(),
+  );
+}
+
+// The rows' targets, without those whose password can't be decrypted.
+function decryptable(rows: readonly ConnectionRow[]): FdwTarget[] {
+  return rows.flatMap((row) => {
+    try {
+      return [fdwTargetOf(row)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
  * Answers every connection with its password decrypted to open its pool, for work done for
  * nobody in particular, like a background job's. Those whose password can't be decrypted, since
  * `PG_SELECT1_SECRET_KEY` has changed, are left out.
  */
 export async function listTargets(): Promise<PooledTarget[]> {
-  const rows = await db.orm.public.Connection.select(...connectionFields).all();
-  return rows.flatMap((row) => {
-    try {
-      return [{ id: row.id, name: row.name, target: targetOf(row), updatedAt: row.updatedAt }];
-    } catch {
-      return [];
-    }
-  });
+  return decryptable(await db.orm.public.Connection.select(...connectionFields).all());
 }
 
 /**
