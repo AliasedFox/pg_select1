@@ -26,10 +26,11 @@ import { RowsGrid } from "@/components/RowsGrid";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { FormError } from "@/connections/ConnectionForm";
-import { runQuery } from "@/explore/api";
+import { runOn } from "@/explore/api";
+import { MULTI_DATABASE } from "@/explore/DatabaseSelect";
 import { describeError } from "@/lib/api";
 import { useLoaded } from "@/lib/loaded";
-import { explorePathOf } from "@/queries/api";
+import { explorePathOf, placeOf } from "@/queries/api";
 import { ScopeBadge } from "@/queries/SavedQueryDialogs";
 import { navigate } from "@/router";
 
@@ -102,24 +103,24 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
   return `${rows.length === 1 ? "1 row" : `${rows.length.toLocaleString()} rows`} ${took}`;
 }
 
-// Runs `sql` on a connection, and again whenever `refresh` changes, answering what it answered
-// last, which stays while it runs again, and whether it's running. A run's answer that comes in
-// after it's been run again, or after the page is left, isn't shown; the query itself runs on to
-// its end, or the API's statement timeout.
+// Runs `sql` where `on` says, a connection's id or MULTI_DATABASE, and again whenever `refresh`
+// changes, answering what it answered last, which stays while it runs again, and whether it's
+// running. A run's answer that comes in after it's been run again, or after the page is left,
+// isn't shown; the query itself runs on to its end, or the API's statement timeout.
 function useRun(
-  connectionId: string | undefined,
+  on: string | undefined,
   sql: string,
   refresh: number,
 ): { running: boolean; answer: Answer | undefined } {
-  const key = connectionId ? JSON.stringify([connectionId, sql, refresh]) : undefined;
+  const key = on ? JSON.stringify([on, sql, refresh]) : undefined;
   const [answer, setAnswer] = useState<Answer | undefined>(undefined);
   useEffect(() => {
-    if (!key || !connectionId) return undefined;
+    if (!key || !on) return undefined;
     let wanted = true;
     const settle = (outcome: Answer["outcome"]) => {
       if (wanted) setAnswer((last) => ({ key, n: (last?.n ?? 0) + 1, outcome }));
     };
-    runQuery(connectionId, sql).then(
+    runOn(on, sql).then(
       (result) => {
         settle({ kind: "done", result });
       },
@@ -130,7 +131,7 @@ function useRun(
     return () => {
       wanted = false;
     };
-  }, [key, connectionId, sql]);
+  }, [key, on, sql]);
   return { running: key !== undefined && answer?.key !== key, answer };
 }
 
@@ -234,8 +235,10 @@ function QueryItem({
   refresh: number;
   controls?: ItemControls;
 }) {
-  const connection = query.connections[0];
-  const { running, answer } = useRun(connection?.id, query.sql, refresh);
+  const on = placeOf(query);
+  // Where it runs, under its name: its database's, or every database's.
+  const where = on === MULTI_DATABASE ? "Multi-database" : query.connection?.name;
+  const { running, answer } = useRun(on, query.sql, refresh);
   const shown = answer?.outcome;
   const isNumber = query.display.type === "number";
 
@@ -257,10 +260,8 @@ function QueryItem({
             >
               {query.name}
             </a>
-            {connection && !isNumber && (
-              <span className="font-mono text-xs font-normal text-muted-foreground">
-                {connection.name}
-              </span>
+            {where && !isNumber && (
+              <span className="font-mono text-xs font-normal text-muted-foreground">{where}</span>
             )}
             {running && (
               <Spinner
@@ -272,19 +273,19 @@ function QueryItem({
           {query.description && (
             <p className="text-sm text-muted-foreground">{query.description}</p>
           )}
-          {connection && isNumber && (
-            <p className="truncate font-mono text-xs text-muted-foreground">{connection.name}</p>
+          {where && isNumber && (
+            <p className="truncate font-mono text-xs text-muted-foreground">{where}</p>
           )}
         </div>
         {controls && <ItemButtons name={query.name} controls={controls} />}
       </div>
-      {!connection && (
+      {!on && (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           Its database was deleted, or isn't one you can explore. Open it in the explorer to run it
           on another.
         </p>
       )}
-      {connection && !shown && <div className="h-24 rounded-lg border" />}
+      {on && !shown && <div className="h-24 rounded-lg border" />}
       {shown?.kind === "failed" && (
         <p key={answer?.n} role="alert" className="animate-fade-in text-sm text-destructive">
           {shown.message}

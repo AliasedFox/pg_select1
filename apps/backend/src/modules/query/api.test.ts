@@ -44,7 +44,7 @@ async function save(cookie: string, overrides: Record<string, unknown> = {}) {
       {
         name: `Query ${crypto.randomUUID().slice(0, 8)}`,
         sql: "select 1",
-        connectionIds: [shop.id],
+        connectionId: shop.id,
         ...overrides,
       },
       cookie,
@@ -83,7 +83,8 @@ describe("saving", () => {
       description: null,
       sql: "select count(*) from users",
       scope: "personal",
-      connections: [{ id: shop.id, name: shop.name }],
+      fdw: false,
+      connection: { id: shop.id, name: shop.name },
       display: { type: "table" },
       owner: { id: viewer.id },
       canEdit: true,
@@ -108,19 +109,20 @@ describe("saving", () => {
     for (const display of tries) {
       const res = await request(
         "/api/saved-queries",
-        json({ name: "Q", sql: "select 1", connectionIds: [shop.id], display }, editor.cookie),
+        json({ name: "Q", sql: "select 1", connectionId: shop.id, display }, editor.cookie),
       );
       expect(res.status).toBe(400);
     }
   });
 
-  test("a query needs a name, SQL and one connection", async () => {
+  test("a query needs a name, SQL and a connection, unless it's multi-database", async () => {
     const editor = await signedInAs("editor");
     const tries = [
-      { name: "", sql: "select 1", connectionIds: [shop.id] },
-      { name: "Q", sql: "  ", connectionIds: [shop.id] },
-      { name: "Q", sql: "select 1", connectionIds: [] },
-      { name: "Q", sql: "select 1", connectionIds: [shop.id, hidden.id] },
+      { name: "", sql: "select 1", connectionId: shop.id },
+      { name: "Q", sql: "  ", connectionId: shop.id },
+      { name: "Q", sql: "select 1" },
+      { name: "Q", sql: "select 1", connectionId: null },
+      { name: "Q", sql: "select 1", fdw: true, connectionId: shop.id },
     ];
 
     for (const body of tries) {
@@ -135,10 +137,7 @@ describe("saving", () => {
 
     const refused = await request(
       "/api/saved-queries",
-      json(
-        { name: "Q", sql: "select 1", scope: "global", connectionIds: [shop.id] },
-        viewer.cookie,
-      ),
+      json({ name: "Q", sql: "select 1", scope: "global", connectionId: shop.id }, viewer.cookie),
     );
     const shared = await save(editor.cookie, { scope: "global" });
 
@@ -151,12 +150,20 @@ describe("saving", () => {
 
     const refused = await request(
       "/api/saved-queries",
-      json({ name: "Q", sql: "select 1", connectionIds: [hidden.id] }, editor.cookie),
+      json({ name: "Q", sql: "select 1", connectionId: hidden.id }, editor.cookie),
     );
-    const saved = await save(admin.cookie, { connectionIds: [hidden.id] });
+    const saved = await save(admin.cookie, { connectionId: hidden.id });
 
     expect(refused.status).toBe(404);
-    expect(saved.connections).toEqual([{ id: hidden.id, name: hidden.name }]);
+    expect(saved.connection).toEqual({ id: hidden.id, name: hidden.name });
+  });
+
+  test("a multi-database query runs on every connection, so it has none", async () => {
+    const viewer = await signedInAs("viewer");
+
+    const saved = await save(viewer.cookie, { fdw: true, connectionId: undefined });
+
+    expect(saved).toMatchObject({ fdw: true, connection: null });
   });
 });
 
@@ -184,13 +191,13 @@ describe("who sees what", () => {
 
   test("someone who can't explore a query's connection doesn't see it in the query", async () => {
     const viewer = await signedInAs("viewer");
-    const saved = await save(admin.cookie, { scope: "global", connectionIds: [hidden.id] });
+    const saved = await save(admin.cookie, { scope: "global", connectionId: hidden.id });
 
     const res = await request(`/api/saved-queries/${saved.id}`, {
       headers: { cookie: viewer.cookie },
     });
 
-    expect(savedQuery.parse(await res.json()).connections).toEqual([]);
+    expect(savedQuery.parse(await res.json()).connection).toBeNull();
   });
 });
 
@@ -234,17 +241,65 @@ describe("changing and deleting", () => {
     ).toEqual({ display: "number", chartKind: null });
   });
 
-  test("its connections can be changed", async () => {
+  test("its connection can be changed", async () => {
     const saved = await save(admin.cookie);
 
     const res = await request(
       `/api/saved-queries/${saved.id}`,
-      json({ connectionIds: [hidden.id] }, admin.cookie, "PATCH"),
+      json({ connectionId: hidden.id }, admin.cookie, "PATCH"),
     );
 
-    expect(savedQuery.parse(await res.json()).connections).toEqual([
-      { id: hidden.id, name: hidden.name },
-    ]);
+    expect(savedQuery.parse(await res.json()).connection).toEqual({
+      id: hidden.id,
+      name: hidden.name,
+    });
+  });
+
+  test("it can go multi-database, off its connection, and back onto one", async () => {
+    const saved = await save(admin.cookie);
+    const change = (body: unknown) =>
+      request(`/api/saved-queries/${saved.id}`, json(body, admin.cookie, "PATCH"));
+
+    const multi = await change({ fdw: true });
+    const renamed = await change({ name: "Still multi" });
+    const withConnection = await change({ fdw: true, connectionId: shop.id });
+    const withNone = await change({ fdw: false });
+    const back = await change({ fdw: false, connectionId: shop.id });
+
+    expect(savedQuery.parse(await multi.json())).toMatchObject({ fdw: true, connection: null });
+    expect(savedQuery.parse(await renamed.json())).toMatchObject({ fdw: true, connection: null });
+    expect(withConnection.status).toBe(400);
+    expect(withNone.status).toBe(400);
+    expect(await errorOf(withNone)).toBe("Pick a database");
+    expect(savedQuery.parse(await back.json())).toMatchObject({
+      fdw: false,
+      connection: { id: shop.id, name: shop.name },
+    });
+  });
+
+  test("one on a connection keeps it when the change doesn't name another", async () => {
+    const saved = await save(admin.cookie);
+
+    const res = await request(
+      `/api/saved-queries/${saved.id}`,
+      json({ fdw: false, sql: "select 2" }, admin.cookie, "PATCH"),
+    );
+
+    expect(savedQuery.parse(await res.json()).connection).toEqual({ id: shop.id, name: shop.name });
+  });
+
+  test("the database refuses a multi-database query on a connection", async () => {
+    const saved = await save(admin.cookie, { fdw: true, connectionId: undefined });
+
+    const error = await db.orm.public.SavedQuery.where({ id: saved.id })
+      .update({ connectionId: shop.id })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toContain("saved_queries_fdw_no_connection");
   });
 
   test("an editor changes and deletes anyone's global query; a viewer can't", async () => {
@@ -323,9 +378,9 @@ describe("changing and deleting", () => {
 });
 
 describe("what goes with what", () => {
-  test("deleting a connection takes it out of its saved queries", async () => {
+  test("deleting a connection takes it off its saved queries", async () => {
     const doomed = await addConnection(true);
-    const saved = await save(admin.cookie, { connectionIds: [doomed.id] });
+    const saved = await save(admin.cookie, { connectionId: doomed.id });
 
     await request(`/api/connections/${doomed.id}`, {
       method: "DELETE",
@@ -335,7 +390,7 @@ describe("what goes with what", () => {
       headers: { cookie: admin.cookie },
     });
 
-    expect(savedQuery.parse(await res.json()).connections).toEqual([]);
+    expect(savedQuery.parse(await res.json()).connection).toBeNull();
   });
 
   test("deleting a user deletes their personal queries and keeps their global ones", async () => {

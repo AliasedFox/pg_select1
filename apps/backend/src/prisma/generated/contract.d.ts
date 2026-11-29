@@ -23,7 +23,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'60c40b3dbea5f43700d18cc987ee766bbf4108384f76d5f711b577cb2053ef0d'>;
+  StorageHashBase<'d99cfff486217d7bf81a6cf231ba09f535d9c4d899ae3d99fdda64681216422d'>;
 export type ExecutionHash =
   ExecutionHashBase<'9df9bad7ec966a259737d9d8afe611a0ecf50f49f2ea956fb7838f406a4703c1'>;
 export type ProfileHash =
@@ -464,25 +464,20 @@ export namespace Models {
   };
   export type public_SavedQuery = {
     chartKind: FieldOutputTypes['public']['SavedQuery']['chartKind'];
+    connectionId: FieldOutputTypes['public']['SavedQuery']['connectionId'];
     createdAt: FieldOutputTypes['public']['SavedQuery']['createdAt'];
     description: FieldOutputTypes['public']['SavedQuery']['description'];
     display: FieldOutputTypes['public']['SavedQuery']['display'];
+    fdw: FieldOutputTypes['public']['SavedQuery']['fdw'];
     id: FieldOutputTypes['public']['SavedQuery']['id'];
     name: FieldOutputTypes['public']['SavedQuery']['name'];
     ownerId: FieldOutputTypes['public']['SavedQuery']['ownerId'];
     scope: FieldOutputTypes['public']['SavedQuery']['scope'];
     sql: FieldOutputTypes['public']['SavedQuery']['sql'];
     updatedAt: FieldOutputTypes['public']['SavedQuery']['updatedAt'];
+    connection: public_Connection | null;
     owner: public_User | null;
-    readonly [RelationKeys]?: 'owner';
-  };
-  export type public_SavedQueryConnection = {
-    connectionId: FieldOutputTypes['public']['SavedQueryConnection']['connectionId'];
-    position: FieldOutputTypes['public']['SavedQueryConnection']['position'];
-    savedQueryId: FieldOutputTypes['public']['SavedQueryConnection']['savedQueryId'];
-    connection: public_Connection;
-    savedQuery: public_SavedQuery;
-    readonly [RelationKeys]?: 'connection' | 'savedQuery';
+    readonly [RelationKeys]?: 'connection' | 'owner';
   };
   export type public_Session = {
     createdAt: FieldOutputTypes['public']['Session']['createdAt'];
@@ -533,7 +528,6 @@ export declare const models: {
     DashboardItem: Models.public_DashboardItem;
     FdwBuild: Models.public_FdwBuild;
     SavedQuery: Models.public_SavedQuery;
-    SavedQueryConnection: Models.public_SavedQueryConnection;
     Session: Models.public_Session;
     Setting: Models.public_Setting;
     User: Models.public_User;
@@ -1015,6 +1009,12 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
+                readonly connection_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly created_at: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -1035,6 +1035,16 @@ type ContractBase = Omit<
                   readonly default: {
                     readonly kind: 'literal';
                     readonly value: DefaultLiteralValue<'pg/text@1', 'table'>;
+                  };
+                  readonly many: false;
+                };
+                readonly fdw: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
                   };
                   readonly many: false;
                 };
@@ -1084,6 +1094,12 @@ type ContractBase = Omit<
               uniques: readonly [];
               indexes: readonly [
                 {
+                  readonly name: 'saved_queries_connection_id_idx_6326007a';
+                  readonly prefix: 'saved_queries_connection_id_idx';
+                  readonly columns: readonly ['connection_id'];
+                  readonly unique: false;
+                },
+                {
                   readonly name: 'saved_queries_owner_id_idx_ade9f347';
                   readonly prefix: 'saved_queries_owner_id_idx';
                   readonly columns: readonly ['owner_id'];
@@ -1103,62 +1119,10 @@ type ContractBase = Omit<
                     readonly columns: readonly ['id'];
                   };
                 },
-              ];
-            };
-            readonly saved_query_connections: {
-              columns: {
-                readonly connection_id: {
-                  readonly dataType: 'pg/uuid';
-                  readonly codecId: 'pg/uuid@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly position: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly saved_query_id: {
-                  readonly dataType: 'pg/uuid';
-                  readonly codecId: 'pg/uuid@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-              };
-              primaryKey: { readonly columns: readonly ['saved_query_id', 'connection_id'] };
-              uniques: readonly [];
-              indexes: readonly [
-                {
-                  readonly name: 'saved_query_connections_connection_id_idx_6326007a';
-                  readonly prefix: 'saved_query_connections_connection_id_idx';
-                  readonly columns: readonly ['connection_id'];
-                  readonly unique: false;
-                },
-                {
-                  readonly name: 'saved_query_connections_saved_query_id_idx_05dd5900';
-                  readonly prefix: 'saved_query_connections_saved_query_id_idx';
-                  readonly columns: readonly ['saved_query_id'];
-                  readonly unique: false;
-                },
-              ];
-              foreignKeys: readonly [
                 {
                   readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'saved_query_connections';
-                    readonly columns: readonly ['saved_query_id'];
-                  };
-                  readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'saved_queries';
-                    readonly columns: readonly ['id'];
-                  };
-                },
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'saved_query_connections';
                     readonly columns: readonly ['connection_id'];
                   };
                   readonly target: {
@@ -1467,10 +1431,6 @@ type ContractBase = Omit<
     readonly saved_queries: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'SavedQuery';
-    };
-    readonly saved_query_connections: {
-      readonly namespace: 'public' & NamespaceId;
-      readonly model: 'SavedQueryConnection';
     };
     readonly sessions: { readonly namespace: 'public' & NamespaceId; readonly model: 'Session' };
     readonly settings: { readonly namespace: 'public' & NamespaceId; readonly model: 'Setting' };
@@ -1878,6 +1838,10 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly connectionId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
               readonly createdAt: {
                 readonly nullable: false;
                 readonly type: {
@@ -1893,6 +1857,10 @@ type ContractBase = Omit<
               readonly display: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly fdw: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
               };
               readonly id: {
                 readonly nullable: false;
@@ -1924,6 +1892,18 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly connection: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Connection';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['connectionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
               readonly owner: {
                 readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
                 readonly cardinality: 'N:1';
@@ -1939,66 +1919,17 @@ type ContractBase = Omit<
               readonly namespaceId: 'public';
               readonly fields: {
                 readonly chartKind: { readonly column: 'chart_kind' };
+                readonly connectionId: { readonly column: 'connection_id' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly description: { readonly column: 'description' };
                 readonly display: { readonly column: 'display' };
+                readonly fdw: { readonly column: 'fdw' };
                 readonly id: { readonly column: 'id' };
                 readonly name: { readonly column: 'name' };
                 readonly ownerId: { readonly column: 'owner_id' };
                 readonly scope: { readonly column: 'scope' };
                 readonly sql: { readonly column: 'sql' };
                 readonly updatedAt: { readonly column: 'updated_at' };
-              };
-            };
-          };
-          readonly SavedQueryConnection: {
-            readonly fields: {
-              readonly connectionId: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
-              };
-              readonly position: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
-              };
-              readonly savedQueryId: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
-              };
-            };
-            readonly relations: {
-              readonly connection: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Connection';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: false;
-                readonly on: {
-                  readonly localFields: readonly ['connectionId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-              readonly savedQuery: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'SavedQuery';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: false;
-                readonly on: {
-                  readonly localFields: readonly ['savedQueryId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-            };
-            readonly storage: {
-              readonly table: 'saved_query_connections';
-              readonly namespaceId: 'public';
-              readonly fields: {
-                readonly connectionId: { readonly column: 'connection_id' };
-                readonly position: { readonly column: 'position' };
-                readonly savedQueryId: { readonly column: 'saved_query_id' };
               };
             };
           };

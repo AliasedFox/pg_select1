@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FormError } from "@/connections/ConnectionForm";
 import { describeError } from "@/lib/api";
 
-import { createSavedQuery, deleteSavedQuery, updateSavedQuery } from "./api";
+import { createSavedQuery, deleteSavedQuery, placeFor, updateSavedQuery } from "./api";
 
 /** Says who sees a saved query: a yellow dot for one shared with everyone. */
 export function ScopeBadge({ scope }: { scope: QueryScope }) {
@@ -143,13 +143,14 @@ function SavedQueryForm({
 }
 
 /**
- * Saves the explorer's SQL as a new query on its connection, shown as `display` says, asking for
- * a name, a description and who sees it, then hands the saved query to `onSaved` and closes.
+ * Saves the explorer's SQL as a new query where it runs, `on`, a connection's id or
+ * `MULTI_DATABASE` for every database at once, shown as `display` says. It asks for a
+ * name, a description and who sees it, then hands the saved query to `onSaved` and closes.
  */
 export function SaveQueryDialog({
   user,
   sql,
-  connectionId,
+  on,
   display,
   initialName = "",
   onOpenChange,
@@ -157,7 +158,7 @@ export function SaveQueryDialog({
 }: {
   user: Me;
   sql: string;
-  connectionId: string;
+  on: string;
   display: QueryDisplay;
   initialName?: string;
   onOpenChange: (open: boolean) => void;
@@ -169,8 +170,8 @@ export function SaveQueryDialog({
         <DialogHeader>
           <DialogTitle>Save query</DialogTitle>
           <DialogDescription>
-            Saved with its SQL, its database and how its result is shown, to open in the explorer
-            and run again, and to put on dashboards.
+            Saved with its SQL, its database, or every database for a multi-database query, and how
+            its result is shown, to open in the explorer and run again, and to put on dashboards.
           </DialogDescription>
         </DialogHeader>
         <SavedQueryForm
@@ -185,7 +186,7 @@ export function SaveQueryDialog({
               description,
               scope,
               sql,
-              connectionIds: [connectionId],
+              ...placeFor(on),
               display,
             });
             onSaved(saved);

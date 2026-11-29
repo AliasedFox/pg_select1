@@ -529,10 +529,11 @@ export type QueryDisplay = z.infer<typeof queryDisplay>;
 export type QueryDisplayType = QueryDisplay["type"];
 
 /**
- * A saved query as `GET /api/saved-queries` answers it: its SQL, the connections it runs on,
- * first one first, who sees it and how its result is shown. `connections` holds only those the caller can explore, so
- * it's empty when they were deleted or hidden. `owner` is who saved it, `null` once they've been
- * deleted, and `canEdit` whether the caller can change or delete it.
+ * A saved query as `GET /api/saved-queries` answers it: its SQL, where it runs, who sees it and
+ * how its result is shown. It runs on `connection`, or on every connection at once, through
+ * postgres_fdw, when `fdw` is set, with `connection` `null`. `connection` is `null` too when it
+ * was deleted or isn't one the caller can explore. `owner` is who saved it, `null` once they've
+ * been deleted, and `canEdit` whether the caller can change or delete it.
  */
 export const savedQuery = z.object({
   id: z.string(),
@@ -540,7 +541,8 @@ export const savedQuery = z.object({
   description: z.string().nullable(),
   sql: z.string(),
   scope: queryScope,
-  connections: z.array(explorableConnection),
+  fdw: z.boolean(),
+  connection: explorableConnection.nullable(),
   display: queryDisplay,
   owner: z.object({ id: z.string(), name: z.string() }).nullable(),
   canEdit: z.boolean(),
@@ -565,41 +567,57 @@ const savedQueryDescription = z
   .optional()
   .transform((value) => (value === "" ? null : value));
 
-// The connections a saved query runs on. Queries across connections aren't built yet, so it's
-// one for now.
-const savedQueryConnectionIds = z
-  .array(z.uuid({ message: "There's no such connection" }))
-  .min(1, "Pick a database")
-  .max(1, "A query runs on one database for now");
+// The connection a saved query runs on, which a multi-database one has none of.
+const savedQueryConnectionId = z.uuid({ message: "There's no such connection" }).nullable();
+
+const fdwWithConnection = "A multi-database query runs on every database, so pick none";
 
 /**
- * The body of `POST /api/saved-queries`: a query to save, personal unless `scope` says global,
- * and shown as a table unless `display` says otherwise.
+ * The body of `POST /api/saved-queries`: a query to save, on `connectionId`, or on every
+ * connection at once when `fdw` is set, with no `connectionId`. It's personal unless `scope`
+ * says global, and shown as a table unless `display` says otherwise.
  */
-export const createSavedQueryRequest = z.object({
-  name: savedQueryName,
-  description: savedQueryDescription,
-  sql: querySql,
-  scope: queryScope.default("personal"),
-  connectionIds: savedQueryConnectionIds,
-  display: queryDisplay.default({ type: "table" }),
-});
+export const createSavedQueryRequest = z
+  .object({
+    name: savedQueryName,
+    description: savedQueryDescription,
+    sql: querySql,
+    scope: queryScope.default("personal"),
+    fdw: z.boolean().default(false),
+    connectionId: savedQueryConnectionId.optional(),
+    display: queryDisplay.default({ type: "table" }),
+  })
+  .refine((query) => !query.fdw || !query.connectionId, {
+    path: ["connectionId"],
+    message: fdwWithConnection,
+  })
+  .refine((query) => query.fdw || query.connectionId, {
+    path: ["connectionId"],
+    message: "Pick a database",
+  });
 
 /** A query to save, as {@link createSavedQueryRequest} takes it. */
 export type CreateSavedQueryRequest = z.input<typeof createSavedQueryRequest>;
 
 /**
  * The body of `PATCH /api/saved-queries/:id`: the fields to change. A blank or `null`
- * `description` removes it.
+ * `description` removes it. Setting `fdw` takes the query off its connection; unsetting it
+ * takes a `connectionId` to run on.
  */
-export const updateSavedQueryRequest = z.object({
-  name: savedQueryName.optional(),
-  description: savedQueryDescription,
-  sql: querySql.optional(),
-  scope: queryScope.optional(),
-  connectionIds: savedQueryConnectionIds.optional(),
-  display: queryDisplay.optional(),
-});
+export const updateSavedQueryRequest = z
+  .object({
+    name: savedQueryName.optional(),
+    description: savedQueryDescription,
+    sql: querySql.optional(),
+    scope: queryScope.optional(),
+    fdw: z.boolean().optional(),
+    connectionId: savedQueryConnectionId.optional(),
+    display: queryDisplay.optional(),
+  })
+  .refine((changes) => !changes.fdw || !changes.connectionId, {
+    path: ["connectionId"],
+    message: fdwWithConnection,
+  });
 
 /** A change to a saved query, as {@link updateSavedQueryRequest} takes it. */
 export type UpdateSavedQueryRequest = z.input<typeof updateSavedQueryRequest>;

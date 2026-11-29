@@ -44,7 +44,7 @@ async function saveQuery(cookie: string, overrides: Record<string, unknown> = {}
       {
         name: `Query ${crypto.randomUUID().slice(0, 8)}`,
         sql: "select 1",
-        connectionIds: [shop.id],
+        connectionId: shop.id,
         ...overrides,
       },
       cookie,

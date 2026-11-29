@@ -5,7 +5,14 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
-import { dashboards, queryRows, savedQueries, signupRows, viewer } from "../../test/fixtures";
+import {
+  dashboards,
+  multiDatabaseQuery,
+  queryRows,
+  savedQueries,
+  signupRows,
+  viewer,
+} from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -96,8 +103,43 @@ test("shows each query as it was saved: a chart, a number or a table", async () 
   expect(within(number).getByText("id")).toBeDefined();
   // One value, so its database rather than how many rows it had and how long they took.
   expect(orders.queryByText("1 row in 12 ms")).toBeNull();
-  expect(orders.getByText(open!.connections[0]!.name)).toBeDefined();
+  expect(orders.getByText(open!.connection!.name)).toBeDefined();
   expect(orders.queryByRole("table")).toBeNull();
+});
+
+test("runs a multi-database query on every database at once", async () => {
+  const ran = recordRuns();
+  const acrossAll: string[] = [];
+  server.use(
+    http.post("/api/explore/fdw-query", async ({ request }) => {
+      acrossAll.push(runQueryRequest.parse(await request.json()).sql);
+      return HttpResponse.json(queryRows);
+    }),
+    http.get("/api/dashboards/:id", () =>
+      HttpResponse.json({
+        ...overview,
+        items: [
+          {
+            kind: "query",
+            id: "0199a1b2-0000-7000-8000-000000000109",
+            savedQueryId: multiDatabaseQuery.id,
+            savedQuery: multiDatabaseQuery,
+          },
+        ],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp(`/dashboards/${overview?.id}`);
+
+  const item = within(await screen.findByRole("region", { name: multiDatabaseQuery.name }));
+  expect(await item.findByRole("table")).toBeDefined();
+  expect(item.getByText("Multi-database")).toBeDefined();
+  expect(acrossAll).toEqual([multiDatabaseQuery.sql]);
+  expect(ran).toEqual([]);
+
+  await user.click(item.getByRole("link", { name: multiDatabaseQuery.name }));
+  expect(window.location.search).toBe(`?multi&query=${multiDatabaseQuery.id}`);
 });
 
 test("opens a query in the explorer", async () => {

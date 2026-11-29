@@ -13,6 +13,7 @@ import { delay, http, HttpResponse } from "msw";
 import {
   connections,
   customerStructure,
+  multiDatabaseQuery,
   orderTotalDefinition,
   queryRows,
   savedQueries,
@@ -833,7 +834,8 @@ test("saves the SQL as a personal query on the database picked, and keeps it ope
     description: null,
     sql: "select 1",
     scope: "personal",
-    connectionIds: [shop?.id],
+    fdw: false,
+    connectionId: shop?.id,
     display: { type: "table" },
   });
   expect(screen.getByText("Saved.")).toBeDefined();
@@ -884,7 +886,8 @@ test("saves changes over the saved query open, or as a new one", async () => {
   expect(await screen.findByText("Saved.")).toBeDefined();
   expect(sent).toEqual({
     sql: `explain ${daily.sql}`,
-    connectionIds: [shop?.id],
+    fdw: false,
+    connectionId: shop?.id,
     display: { type: "table" },
   });
 });
@@ -1288,9 +1291,78 @@ test("Multi-database runs a table clicked on every database at once, by its pref
 
   expect(await screen.findByRole("table", { name: "Result" })).toBeDefined();
   expect(asked).toEqual(['select * from "crm__public"."customers"']);
-  // Not saved yet: a saved query runs on one database.
-  expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
-  expect(screen.getByText("Multi-database queries can't be saved yet.")).toBeDefined();
+});
+
+test("Multi-database saves a query on every database at once, and keeps it open there", async () => {
+  let sent: unknown;
+  server.use(
+    twoDatabases,
+    http.post("/api/saved-queries", async ({ request }) => {
+      const body = createSavedQueryRequest.parse(await request.json());
+      sent = body;
+      return HttpResponse.json(
+        { ...multiDatabaseQuery, id: "0199a1b2-0000-7000-8000-0000000000a9", name: body.name },
+        { status: 201 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/explore?multi");
+  await screen.findByRole("button", { name: "crm" });
+
+  await user.type(screen.getByRole("textbox", { name: "SQL" }), multiDatabaseQuery.sql);
+  await user.click(screen.getByRole("button", { name: "Save…" }));
+  const form = within(await screen.findByRole("form", { name: "Save query" }));
+  await user.type(form.getByLabelText("Name"), "Everywhere");
+  await user.click(form.getByRole("button", { name: "Save" }));
+
+  expect(await screen.findByRole("heading", { name: "Everywhere" })).toBeDefined();
+  expect(window.location.search).toBe("?multi&query=0199a1b2-0000-7000-8000-0000000000a9");
+  expect(sent).toMatchObject({ fdw: true, connectionId: null, sql: multiDatabaseQuery.sql });
+  expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+});
+
+test("a saved multi-database query opens on Multi-database and runs there", async () => {
+  const asked: string[] = [];
+  server.use(
+    twoDatabases,
+    http.post("/api/explore/fdw-query", async ({ request }) => {
+      asked.push(runQueryRequest.parse(await request.json()).sql);
+      return HttpResponse.json(queryRows);
+    }),
+  );
+  renderApp(`/explore?query=${multiDatabaseQuery.id}`);
+
+  expect(await screen.findByRole("table", { name: "Result" })).toBeDefined();
+  expect(asked).toEqual([multiDatabaseQuery.sql]);
+  expect(screen.getByRole("combobox", { name: "Database" }).textContent).toContain(
+    "multi-database",
+  );
+});
+
+test("a saved multi-database query moved to one database is saved there", async () => {
+  let sent: unknown;
+  server.use(
+    twoDatabases,
+    http.patch("/api/saved-queries/:id", async ({ request }) => {
+      sent = updateSavedQueryRequest.parse(await request.json());
+      return HttpResponse.json({ ...multiDatabaseQuery, fdw: false, connection: shop });
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp(`/explore?multi&query=${multiDatabaseQuery.id}`);
+  const save = await screen.findByRole("button", { name: "Save" });
+  await waitFor(() => {
+    expect(save).toHaveProperty("disabled", true);
+  });
+
+  await user.click(screen.getByRole("combobox", { name: "Database" }));
+  await user.click(await screen.findByRole("option", { name: "shop" }));
+  expect(window.location.search).toBe(`?connection=shop&query=${multiDatabaseQuery.id}`);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  expect(await screen.findByText("Saved.")).toBeDefined();
+  expect(sent).toMatchObject({ fdw: false, connectionId: shop?.id });
 });
 
 test("Multi-database lists each database's tables under its name, collapsed, and those left out", async () => {

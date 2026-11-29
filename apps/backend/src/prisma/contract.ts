@@ -189,8 +189,10 @@ export const contract = defineContract(
 
     // A query someone saved to run again. A personal one goes with its owner; a global one stays
     // when its owner is deleted, with no owner (`src/modules/user/service.ts` deletes the
-    // personal ones first). Its result is shown as `display` says, and `chartKind` is set only
-    // for a chart.
+    // personal ones first). It runs on its connection, or on every connection at once when `fdw`
+    // is set, which takes none (`docs/queries.md`); deleting its connection leaves it with none,
+    // to run on another. Its result is shown as `display` says, and `chartKind` is set only for
+    // a chart.
     const SavedQuery = model("SavedQuery", {
       fields: {
         id: Id,
@@ -198,6 +200,8 @@ export const contract = defineContract(
         description: field.column(type.String()).optional(),
         sql: field.column(type.String()),
         scope: field.namedType(QueryScope).default("personal"),
+        fdw: field.column(type.Boolean()).default(false),
+        connectionId: field.column(type.Uuid()).optional(),
         display: field.namedType(QueryDisplay).default("table"),
         chartKind: field.namedType(ChartKind).optional(),
         ownerId: field.column(type.Uuid()).optional(),
@@ -208,36 +212,20 @@ export const contract = defineContract(
         owner: rel
           .belongsTo(User, { from: "ownerId", to: "id" })
           .sql({ fk: { onDelete: "setNull" } }),
+        connection: rel
+          .belongsTo(Connection, { from: "connectionId", to: "id" })
+          .sql({ fk: { onDelete: "setNull" } }),
       },
     }).sql(({ cols, constraints }) => ({
       table: "saved_queries",
-      indexes: [constraints.index([cols.ownerId])],
+      indexes: [constraints.index([cols.ownerId]), constraints.index([cols.connectionId])],
+      checks: [
+        check({
+          expression: sql`NOT fdw OR connection_id IS NULL`,
+          name: "saved_queries_fdw_no_connection",
+        }),
+      ],
     }));
-
-    // The connections a saved query runs on, first one first (`docs/queries.md`). Deleting a
-    // connection takes it out of its saved queries, which can then be run on another.
-    const SavedQueryConnection = model("SavedQueryConnection", {
-      fields: {
-        savedQueryId: field.column(type.Uuid()),
-        connectionId: field.column(type.Uuid()),
-        position: field.column(type.Int()),
-      },
-      relations: {
-        savedQuery: rel
-          .belongsTo(SavedQuery, { from: "savedQueryId", to: "id" })
-          .sql({ fk: { onDelete: "cascade" } }),
-        connection: rel
-          .belongsTo(Connection, { from: "connectionId", to: "id" })
-          .sql({ fk: { onDelete: "cascade" } }),
-      },
-    })
-      .attributes(({ fields, constraints }) => ({
-        id: constraints.id([fields.savedQueryId, fields.connectionId]),
-      }))
-      .sql(({ cols, constraints }) => ({
-        table: "saved_query_connections",
-        indexes: [constraints.index([cols.connectionId])],
-      }));
 
     // Saved queries shown together, one under another. Who sees it and who can change it go as
     // for a saved query, and so does what happens to it when its owner is deleted. Its queries
@@ -338,7 +326,6 @@ export const contract = defineContract(
         Verification,
         Connection,
         SavedQuery,
-        SavedQueryConnection,
         Dashboard,
         DashboardItem,
         Setting,

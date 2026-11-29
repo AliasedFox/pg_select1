@@ -18,6 +18,8 @@ import {
 
 import { callApi } from "@/lib/api";
 
+import { MULTI_DATABASE } from "./DatabaseSelect";
+
 /** Asks the API for the connections the signed-in user can explore, by name. */
 export async function fetchExplorableConnections(): Promise<ExplorableConnection[]> {
   const { connections } = await callApi(
@@ -99,4 +101,12 @@ export function runFdwQuery(sql: string, offset = 0): Promise<QueryResult> {
     sql,
     ...(offset > 0 && { offset }),
   });
+}
+
+/**
+ * Runs a page of one SQL statement where `on` says: on a connection, by its id, with
+ * {@link runQuery}, or on every one at once for {@link MULTI_DATABASE}, with {@link runFdwQuery}.
+ */
+export function runOn(on: string, sql: string, offset = 0): Promise<QueryResult> {
+  return on === MULTI_DATABASE ? runFdwQuery(sql, offset) : runQuery(on, sql, offset);
 }

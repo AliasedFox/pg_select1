@@ -14,7 +14,7 @@ import type { z } from "zod";
 import type { SessionUser } from "../../auth";
 import { db } from "../../db";
 import { HttpError } from "../../endpoint";
-import { findExplorableConnections } from "../connection/service";
+import { findExplorableConnection } from "../connection/service";
 
 const savedQueryFields = [
   "id",
@@ -22,6 +22,7 @@ const savedQueryFields = [
   "description",
   "sql",
   "scope",
+  "fdw",
   "display",
   "chartKind",
   "ownerId",
@@ -41,16 +42,18 @@ interface SavedQueryRow extends DisplayColumns {
   description: string | null;
   sql: string;
   scope: QueryScope;
+  fdw: boolean;
   ownerId: string | null;
   createdAt: Date;
   updatedAt: Date;
   owner: { id: string; name: string } | null;
+  connection: { id: string; name: string; visible: boolean } | null;
 }
 
 function savedQueries() {
-  return db.orm.public.SavedQuery.select(...savedQueryFields).include("owner", (owner) =>
-    owner.select("id", "name"),
-  );
+  return db.orm.public.SavedQuery.select(...savedQueryFields)
+    .include("owner", (owner) => owner.select("id", "name"))
+    .include("connection", (c) => c.select("id", "name", "visible"));
 }
 
 // A personal query is its owner's alone; a global one is everyone's.
@@ -69,24 +72,29 @@ function ensureCanShare(scope: QueryScope, user: SessionUser): void {
   }
 }
 
-// The connections of each saved query in `ids`, first one first, without those `user` can't
-// explore: hidden ones, for anyone but an admin.
-async function connectionsOf(
-  ids: readonly string[],
+// The connection a saved query runs on, unless `user` can't explore it: a hidden one, for anyone
+// but an admin.
+function connectionOf(row: SavedQueryRow, user: SessionUser): ExplorableConnection | null {
+  const { connection } = row;
+  if (!connection || (!connection.visible && user.role !== "admin")) return null;
+  return { id: connection.id, name: connection.name };
+}
+
+// Where a query runs once `changes` are made to it: on every connection with `fdw`, which takes
+// it off its connection, or on `connectionId`, which must be one `user` can explore. Taken off
+// fdw or off its connection, it needs another; else it keeps the one it has, or has none.
+async function placeOf(
+  row: { fdw: boolean; connectionId: string | null },
+  changes: { fdw?: boolean; connectionId?: string | null },
   user: SessionUser,
-): Promise<Map<string, ExplorableConnection[]>> {
-  const byQuery = new Map<string, ExplorableConnection[]>(ids.map((id) => [id, []]));
-  if (ids.length === 0) return byQuery;
-  const rows = await db.orm.public.SavedQueryConnection.select("savedQueryId", "position")
-    .include("connection", (c) => c.select("id", "name", "visible"))
-    .where((r) => r.savedQueryId.in([...ids]))
-    .orderBy((r) => r.position.asc())
-    .all();
-  for (const { savedQueryId, connection } of rows) {
-    if (!connection || (!connection.visible && user.role !== "admin")) continue;
-    byQuery.get(savedQueryId)?.push({ id: connection.id, name: connection.name });
+): Promise<{ fdw: boolean; connectionId: string | null }> {
+  const fdw = changes.fdw ?? row.fdw;
+  if (fdw) return { fdw, connectionId: null };
+  if (changes.connectionId) {
+    return { fdw, connectionId: (await findExplorableConnection(changes.connectionId, user)).id };
   }
-  return byQuery;
+  if (row.fdw || changes.connectionId === null) throw new HttpError(400, "Pick a database");
+  return { fdw, connectionId: row.connectionId };
 }
 
 // The columns that keep `display`: a chart's kind only for a chart.
@@ -101,18 +109,15 @@ function displayOf(row: DisplayColumns): QueryDisplay {
   return { type: "chart", kind: row.chartKind ?? "bar" };
 }
 
-function toSavedQuery(
-  row: SavedQueryRow,
-  connections: ExplorableConnection[],
-  user: SessionUser,
-): SavedQuery {
+function toSavedQuery(row: SavedQueryRow, user: SessionUser): SavedQuery {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
     sql: row.sql,
     scope: row.scope,
-    connections,
+    fdw: row.fdw,
+    connection: connectionOf(row, user),
     display: displayOf(row),
     owner: row.owner,
     canEdit: canEdit(row, user),
@@ -129,9 +134,7 @@ async function findVisible(id: string, user: SessionUser): Promise<SavedQueryRow
 }
 
 async function answer(id: string, user: SessionUser): Promise<SavedQuery> {
-  const row = await findVisible(id, user);
-  const connections = await connectionsOf([id], user);
-  return toSavedQuery(row, connections.get(id) ?? [], user);
+  return toSavedQuery(await findVisible(id, user), user);
 }
 
 /** Answers the saved queries `user` sees, by name: every global one, and their personal ones. */
@@ -140,11 +143,7 @@ export async function listSavedQueries(user: SessionUser): Promise<SavedQuery[]>
     .where((q) => or(q.scope.eq("global"), q.ownerId.eq(user.id)))
     .orderBy((q) => q.name.asc())
     .all();
-  const connections = await connectionsOf(
-    rows.map((r) => r.id),
-    user,
-  );
-  return rows.map((row) => toSavedQuery(row, connections.get(row.id) ?? [], user));
+  return rows.map((row) => toSavedQuery(row, user));
 }
 
 /**
@@ -162,13 +161,7 @@ export async function findVisibleSavedQueries(
       .where((q) => q.id.in(unique))
       .all()
   ).filter((row) => canSee(row, user));
-  const connections = await connectionsOf(
-    rows.map((r) => r.id),
-    user,
-  );
-  return new Map(
-    rows.map((row) => [row.id, toSavedQuery(row, connections.get(row.id) ?? [], user)]),
-  );
+  return new Map(rows.map((row) => [row.id, toSavedQuery(row, user)]));
 }
 
 /**
@@ -181,10 +174,11 @@ export async function getSavedQuery(id: string, user: SessionUser): Promise<Save
 }
 
 /**
- * Saves a query for `user`, on connections they can explore. It isn't run: a query that fails
- * can be saved to fix later.
+ * Saves a query for `user`, on a connection they can explore or on every connection at once. It
+ * isn't run: a query that fails can be saved to fix later, and a multi-database one can be saved
+ * where postgres_fdw isn't there.
  *
- * @throws {HttpError} a 403 when a viewer shares it with everyone, and a 404 when a connection
+ * @throws {HttpError} a 403 when a viewer shares it with everyone, and a 404 when its connection
  *   isn't one `user` can explore.
  */
 export async function createSavedQuery(
@@ -192,35 +186,27 @@ export async function createSavedQuery(
   user: SessionUser,
 ): Promise<SavedQuery> {
   ensureCanShare(input.scope, user);
-  const connections = await findExplorableConnections(input.connectionIds, user);
-  const id = await db.transaction(async (tx) => {
-    const created = await tx.orm.public.SavedQuery.select("id").create({
-      name: input.name,
-      description: input.description ?? null,
-      sql: input.sql,
-      scope: input.scope,
-      ...displayColumns(input.display),
-      ownerId: user.id,
-    });
-    await tx.orm.public.SavedQueryConnection.createAll(
-      connections.map((c, position) => ({
-        savedQueryId: created.id,
-        connectionId: c.id,
-        position,
-      })),
-    );
-    return created.id;
+  const place = await placeOf({ fdw: false, connectionId: null }, input, user);
+  const created = await db.orm.public.SavedQuery.select("id").create({
+    name: input.name,
+    description: input.description ?? null,
+    sql: input.sql,
+    scope: input.scope,
+    ...place,
+    ...displayColumns(input.display),
+    ownerId: user.id,
   });
-  return answer(id, user);
+  return answer(created.id, user);
 }
 
 /**
- * Changes a saved query: its name, description, SQL, connections, who sees it or how its result
- * is shown.
+ * Changes a saved query: its name, description, SQL, where it runs, who sees it or how its
+ * result is shown.
  *
  * @throws {HttpError} a 404 when `user` doesn't see it or a new connection isn't one they can
- *   explore, and a 403 when they can't change it, when someone other than its owner changes who
- *   sees it, and when a viewer shares it with everyone.
+ *   explore, a 403 when they can't change it, when someone other than its owner changes who sees
+ *   it, and when a viewer shares it with everyone, and a 400 when it's taken off fdw with no
+ *   connection.
  */
 export async function updateSavedQuery(
   id: string,
@@ -238,26 +224,20 @@ export async function updateSavedQuery(
     }
     ensureCanShare(changes.scope, user);
   }
-  const connections =
-    changes.connectionIds === undefined
-      ? undefined
-      : await findExplorableConnections(changes.connectionIds, user);
+  const place = await placeOf(
+    { fdw: row.fdw, connectionId: row.connection?.id ?? null },
+    changes,
+    user,
+  );
 
-  await db.transaction(async (tx) => {
-    // Every field is written, so `updatedAt` moves even when only the connections change.
-    await tx.orm.public.SavedQuery.where({ id }).update({
-      name: changes.name ?? row.name,
-      description: changes.description === undefined ? row.description : changes.description,
-      sql: changes.sql ?? row.sql,
-      scope: changes.scope ?? row.scope,
-      ...displayColumns(changes.display ?? displayOf(row)),
-    });
-    if (connections) {
-      await tx.orm.public.SavedQueryConnection.where({ savedQueryId: id }).deleteAll();
-      await tx.orm.public.SavedQueryConnection.createAll(
-        connections.map((c, position) => ({ savedQueryId: id, connectionId: c.id, position })),
-      );
-    }
+  // Every field is written, so `updatedAt` moves even when only where it runs changes.
+  await db.orm.public.SavedQuery.where({ id }).update({
+    name: changes.name ?? row.name,
+    description: changes.description === undefined ? row.description : changes.description,
+    sql: changes.sql ?? row.sql,
+    scope: changes.scope ?? row.scope,
+    ...place,
+    ...displayColumns(changes.display ?? displayOf(row)),
   });
   return answer(id, user);
 }
@@ -272,6 +252,5 @@ export async function deleteSavedQuery(id: string, user: SessionUser): Promise<v
   if (!canEdit(row, user)) {
     throw new HttpError(403, "Only its owner, or an editor or admin, can delete this query");
   }
-  // Its connections go with it, by their foreign key's `ON DELETE CASCADE`.
   await db.orm.public.SavedQuery.where({ id }).delete();
 }

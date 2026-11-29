@@ -1,0 +1,346 @@
+[
+  {
+    "id": "column.public.saved_queries.connection_id",
+    "label": "Add column \"connection_id\" to \"saved_queries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "connection_id",
+        "table": "saved_queries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"connection_id\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "connection_id"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"connection_id\" on \"saved_queries\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"connection_id\"",
+        "sql": "ALTER TABLE \"public\".\"saved_queries\" ADD COLUMN \"connection_id\" uuid"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"connection_id\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "connection_id"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"connection_id\" on \"saved_queries\""
+        }
+      },
+      {
+        "description": "verify column \"connection_id\" has type \"uuid\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "connection_id",
+          "uuid"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.saved_queries.fdw",
+    "label": "Add column \"fdw\" to \"saved_queries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "fdw",
+        "table": "saved_queries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"fdw\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "fdw"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"fdw\" on \"saved_queries\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"fdw\"",
+        "sql": "ALTER TABLE \"public\".\"saved_queries\" ADD COLUMN \"fdw\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"fdw\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "fdw"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"fdw\" on \"saved_queries\""
+        }
+      },
+      {
+        "description": "verify column \"fdw\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "fdw",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"fdw\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_queries",
+          "fdw",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "data.saved_queries.connection_id",
+    "label": "Copy each saved query's connection from \"saved_query_connections\"",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "connection_id",
+        "table": "saved_queries"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "copy each saved query's first connection",
+        "sql": "UPDATE \"public\".\"saved_queries\" AS q SET \"connection_id\" = c.\"connection_id\"\nFROM (\n  SELECT DISTINCT ON (\"saved_query_id\") \"saved_query_id\", \"connection_id\"\n  FROM \"public\".\"saved_query_connections\"\n  ORDER BY \"saved_query_id\", \"position\"\n) AS c\nWHERE c.\"saved_query_id\" = q.\"id\""
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "dropTable.saved_query_connections",
+    "label": "Drop table \"saved_query_connections\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "saved_query_connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"saved_query_connections\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"saved_query_connections\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"saved_query_connections\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop table \"saved_query_connections\"",
+        "sql": "DROP TABLE \"public\".\"saved_query_connections\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"saved_query_connections\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"saved_query_connections\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"saved_query_connections\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.saved_queries.saved_queries_fdw_no_connection_efb95796",
+    "label": "Add check constraint \"saved_queries_fdw_no_connection_efb95796\" on \"saved_queries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "saved_queries_fdw_no_connection_efb95796",
+        "table": "saved_queries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"saved_queries_fdw_no_connection_efb95796\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "saved_queries_fdw_no_connection_efb95796",
+          "public",
+          "\"public\".\"saved_queries\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"saved_queries_fdw_no_connection_efb95796\" on \"saved_queries\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"saved_queries_fdw_no_connection_efb95796\"",
+        "sql": "ALTER TABLE \"public\".\"saved_queries\" ADD CONSTRAINT \"saved_queries_fdw_no_connection_efb95796\" CHECK (NOT fdw OR connection_id IS NULL)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"saved_queries_fdw_no_connection_efb95796\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "saved_queries_fdw_no_connection_efb95796",
+          "public",
+          "\"public\".\"saved_queries\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.saved_queries.saved_queries_connection_id_idx_6326007a",
+    "label": "Create index \"saved_queries_connection_id_idx_6326007a\" on \"saved_queries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "saved_queries_connection_id_idx_6326007a",
+        "table": "saved_queries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"saved_queries_connection_id_idx_6326007a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"saved_queries_connection_id_idx_6326007a\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"saved_queries_connection_id_idx_6326007a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"saved_queries_connection_id_idx_6326007a\"",
+        "sql": "CREATE INDEX \"saved_queries_connection_id_idx_6326007a\" ON \"public\".\"saved_queries\" (\"connection_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"saved_queries_connection_id_idx_6326007a\" exists on \"saved_queries\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"saved_queries_connection_id_idx_6326007a\"",
+          "i",
+          "I",
+          "\"public\".\"saved_queries\"",
+          "btree",
+          "[\"connection_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.saved_queries.saved_queries_connection_id_fkey",
+    "label": "Add foreign key \"saved_queries_connection_id_fkey\" on \"saved_queries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "saved_queries_connection_id_fkey",
+        "table": "saved_queries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"saved_queries_connection_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "saved_queries_connection_id_fkey",
+          "public",
+          "\"public\".\"saved_queries\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"saved_queries_connection_id_fkey\" on \"saved_queries\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"saved_queries_connection_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"saved_queries\"\nADD CONSTRAINT \"saved_queries_connection_id_fkey\"\nFOREIGN KEY (\"connection_id\")\nREFERENCES \"public\".\"connections\" (\"id\")\nON DELETE SET NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"saved_queries_connection_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "saved_queries_connection_id_fkey",
+          "public",
+          "\"public\".\"saved_queries\"",
+          "f",
+          "[\"connection_id\"]",
+          "\"public\".\"connections\"",
+          "[\"id\"]",
+          "n",
+          "a"
+        ]
+      }
+    ]
+  }
+]

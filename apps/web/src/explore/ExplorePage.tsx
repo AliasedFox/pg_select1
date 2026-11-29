@@ -36,7 +36,7 @@ import { useLoaded } from "@/lib/loaded";
 import { modifierKey } from "@/lib/platform";
 import { sqlTableName } from "@/lib/sql";
 import { cn } from "@/lib/utils";
-import { fetchSavedQuery, updateSavedQuery } from "@/queries/api";
+import { explorePath, fetchSavedQuery, placeFor, placeOf, updateSavedQuery } from "@/queries/api";
 import { SaveQueryDialog, ScopeBadge } from "@/queries/SavedQueryDialogs";
 import { navigate, useSearchParams } from "@/router";
 
@@ -46,8 +46,7 @@ import {
   fetchFunctionDefinition,
   fetchCatalog,
   fetchTables,
-  runFdwQuery,
-  runQuery,
+  runOn,
 } from "./api";
 import { DatabaseSelect, MULTI_DATABASE, NoDatabases } from "./DatabaseSelect";
 import { useSqlHistory } from "./history";
@@ -67,12 +66,6 @@ interface Outcome {
   on: string;
   sql: string;
   n: number;
-}
-
-// Runs a page of `sql` on one connection's database, by its id, or on every one at once, through
-// postgres_fdw, for MULTI_DATABASE.
-function runOn(on: string, sql: string, offset = 0): Promise<QueryResult> {
-  return on === MULTI_DATABASE ? runFdwQuery(sql, offset) : runQuery(on, sql, offset);
 }
 
 // Below the rows: nothing, the next page loading, or why it didn't.
@@ -134,17 +127,6 @@ function ViewToggle({ value, onChange }: { value: View; onChange: (view: View) =
 // How long a run goes before it says it's running, so a quick one doesn't flash a spinner.
 const SLOW_MS = 300;
 
-// The explorer's address for a multi-database query, which can't be saved yet.
-const MULTI_PATH = "/explore?multi";
-
-// The explorer's address on a database, with a saved query open or not.
-function explorePath(connection: string | undefined, queryId: string | null): string {
-  const params = new URLSearchParams(connection ? { connection } : {});
-  if (queryId) params.set("query", queryId);
-  const search = params.toString();
-  return search ? `/explore?${search}` : "/explore";
-}
-
 // How many rows a result has so far, and how long the database took for the first page.
 function describeResult({ columns, rows, truncated, durationMs }: QueryResult): string {
   const took = `in ${durationMs.toLocaleString()} ms`;
@@ -175,10 +157,10 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * to its end or the API's statement timeout. The database is kept in the address, so a reload or
  * a link opens the same one.
  *
- * The SQL can be saved as a query, on the database picked and shown as its result is now, which
- * is how it's shown on dashboards too. A saved query is opened from the address
- * (`?query=<id>`), with its SQL in the editor, its database picked and its result shown as it was
- * saved, and run at once on it. Changes to a saved query `user` can change, how it's shown
+ * The SQL can be saved as a query, on the database picked, or on every one for Multi-database,
+ * and shown as its result is now, which is how it's shown on dashboards too. A saved query is
+ * opened from the address (`?query=<id>`), with its SQL in the editor, its database, or
+ * Multi-database, picked and its result shown as it was saved, and run at once there. Changes to a saved query `user` can change, how it's shown
  * included, are saved over it; any other is saved as a new one.
  *
  * The versions of the SQL as it's written are kept in memory, until the page is left or
@@ -188,8 +170,7 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * postgres_fdw, with each table written as `<connection>__<schema>.<table>`. The tables listed
  * beside it are then every such database's, under its name, written that way when clicked or
  * copied, and so are those the editor completes; the databases left out are listed below them,
- * with why. A query that names a table that doesn't exist says how to write one. Such a query
- * can't be saved yet.
+ * with why. A query that names a table that doesn't exist says how to write one.
  */
 export function ExplorePage({ user }: { user: Me }) {
   const isAdmin = user.role === "admin";
@@ -200,12 +181,13 @@ export function ExplorePage({ user }: { user: Me }) {
   const [openError, setOpenError] = useState<{ id: string; message: string } | null>(null);
   // The saved query in the address, once it's loaded.
   const savedQuery = opened?.id === queryId ? opened : undefined;
-  // Whether queries run on every database at once, through postgres_fdw.
-  const multi = params.has("multi");
+  // Whether queries run on every database at once, through postgres_fdw: as the address says,
+  // else as the open saved query does.
+  const multi = params.has("multi") || (!params.has("connection") && savedQuery?.fdw === true);
   // The database in the address, else the open saved query's.
   const chosenName = multi
     ? null
-    : (params.get("connection") ?? savedQuery?.connections[0]?.name ?? null);
+    : (params.get("connection") ?? savedQuery?.connection?.name ?? null);
   const [sql, setSql] = useState("");
   const history = useSqlHistory(sql);
   const [historyDialog, setHistoryDialog] = useState(false);
@@ -261,6 +243,8 @@ export function ExplorePage({ user }: { user: Me }) {
   const connectionId = connection?.id;
   // Where a run goes: the connection picked, or every database at once.
   const on = multi ? MULTI_DATABASE : connectionId;
+  // The same in the address and the database picker, by the connection's name.
+  const picked = multi ? MULTI_DATABASE : connection?.name;
 
   const loadTables = useMemo(
     () => (connectionId ? () => fetchTables(connectionId) : null),
@@ -356,11 +340,11 @@ export function ExplorePage({ user }: { user: Me }) {
   };
 
   const display = displayOf(view, chartKind);
-  // Saves the SQL, database and how the result is shown over the open saved query.
+  // Saves the SQL, where it runs and how the result is shown over the open saved query.
   const saveChanges = () => {
-    if (!savedQuery || !connectionId) return;
+    if (!savedQuery || !on) return;
     setSaving({ kind: "saving" });
-    updateSavedQuery(savedQuery.id, { sql, connectionIds: [connectionId], display }).then(
+    updateSavedQuery(savedQuery.id, { sql, ...placeFor(on), display }).then(
       (saved) => {
         setOpened(saved);
         saves.current += 1;
@@ -374,7 +358,7 @@ export function ExplorePage({ user }: { user: Me }) {
   const unsaved =
     !savedQuery ||
     sql.trim() !== savedQuery.sql ||
-    savedQuery.connections[0]?.id !== connectionId ||
+    placeOf(savedQuery) !== on ||
     !sameDisplay(display, savedQuery.display);
 
   // The latest `start`, for the effect below, which runs once rather than on every render.
@@ -382,15 +366,15 @@ export function ExplorePage({ user }: { user: Me }) {
   useEffect(() => {
     startLatest.current = start;
   });
-  // Runs the saved query just opened, once its database is picked; it isn't when it has none
-  // the person can explore.
+  // Runs the saved query just opened, once its database, or Multi-database, is picked; it isn't
+  // when it has no database the person can explore.
   useEffect(() => {
     if (!savedQuery || runOnOpen.current !== savedQuery.id) return;
-    // Only on its own database, not on the first one, picked when its own is gone.
-    if (!connectionId || savedQuery.connections[0]?.id !== connectionId) return;
+    // Only where it runs, not on the first database, picked when its own is gone.
+    if (!on || placeOf(savedQuery) !== on) return;
     runOnOpen.current = undefined;
     startLatest.current(savedQuery.sql);
-  }, [savedQuery, connectionId]);
+  }, [savedQuery, on]);
 
   // What was run on another database than the one picked now, as after going back, isn't shown.
   const shown = outcome && outcome.on === on ? outcome : undefined;
@@ -458,7 +442,7 @@ export function ExplorePage({ user }: { user: Me }) {
           <aside className="grid grid-cols-1 content-start gap-3">
             <DatabaseSelect
               connections={list}
-              value={multi ? MULTI_DATABASE : connection?.name}
+              value={picked}
               onChange={(name) => {
                 drop();
                 // A saved query opened without its database isn't run on the one picked instead.
@@ -467,7 +451,7 @@ export function ExplorePage({ user }: { user: Me }) {
                 setFunctionError(undefined);
                 setOutcome(undefined);
                 setStatus("idle");
-                navigate(name === MULTI_DATABASE ? MULTI_PATH : explorePath(name, queryId));
+                navigate(explorePath(name, queryId));
               }}
             />
 
@@ -632,7 +616,7 @@ export function ExplorePage({ user }: { user: Me }) {
                     setStatus("idle");
                     setSaving({ kind: "idle" });
                     runOnOpen.current = undefined;
-                    if (queryId) navigate(explorePath(connection?.name, null));
+                    if (queryId) navigate(explorePath(picked, null));
                     editor.current?.focus();
                   }}
                 />
@@ -645,28 +629,22 @@ export function ExplorePage({ user }: { user: Me }) {
                   }}
                 />
                 {/* Over the saved query open, when `user` can change it; else as a new one. */}
-                {!multi && savedQuery?.canEdit ? (
+                {savedQuery?.canEdit ? (
                   <IconButton
                     label="Save"
                     icon={<SaveIcon />}
-                    disabled={!unsaved || !connection || !sql.trim() || saving.kind === "saving"}
+                    disabled={!unsaved || !on || !sql.trim() || saving.kind === "saving"}
                     onClick={saveChanges}
                   />
                 ) : null}
-                {multi ? (
-                  <span className="text-xs text-muted-foreground">
-                    Multi-database queries can't be saved yet.
-                  </span>
-                ) : (
-                  <IconButton
-                    label={savedQuery ? "Save as…" : "Save…"}
-                    icon={savedQuery ? <CopyPlusIcon /> : <SaveIcon />}
-                    disabled={!connection || !sql.trim()}
-                    onClick={() => {
-                      setSaveDialog(true);
-                    }}
-                  />
-                )}
+                <IconButton
+                  label={savedQuery ? "Save as…" : "Save…"}
+                  icon={savedQuery ? <CopyPlusIcon /> : <SaveIcon />}
+                  disabled={!on || !sql.trim()}
+                  onClick={() => {
+                    setSaveDialog(true);
+                  }}
+                />
                 {/* Keyed by what it says, so each change fades in; the hint as the page opens
                     fades in with the page. */}
                 <span
@@ -732,11 +710,11 @@ export function ExplorePage({ user }: { user: Me }) {
                 focusAfterRestore={() => editor.current?.focus()}
               />
             )}
-            {saveDialog && connection && (
+            {saveDialog && on && (
               <SaveQueryDialog
                 user={user}
                 sql={sql}
-                connectionId={connection.id}
+                on={on}
                 display={display}
                 initialName={savedQuery ? `${savedQuery.name} copy` : ""}
                 onOpenChange={setSaveDialog}
@@ -746,7 +724,7 @@ export function ExplorePage({ user }: { user: Me }) {
                   setOpened(saved);
                   saves.current += 1;
                   setSaving({ kind: "saved", n: saves.current });
-                  navigate(explorePath(connection.name, saved.id));
+                  navigate(explorePath(picked, saved.id));
                 }}
               />
             )}

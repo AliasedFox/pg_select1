@@ -276,26 +276,20 @@ export async function listExplorableConnections(
 }
 
 /**
- * Answers the connections `ids` name, in the same order, by id and name, checking that `user`
- * can explore each one.
+ * Answers the connection `id` names, by id and name, checking that `user` can explore it.
  *
- * @throws {HttpError} a 404 when one names no connection, or a hidden one and `user` isn't an
+ * @throws {HttpError} a 404 when it names no connection, or a hidden one and `user` isn't an
  *   admin.
  */
-export async function findExplorableConnections(
-  ids: readonly string[],
+export async function findExplorableConnection(
+  id: string,
   user: SessionUser,
-): Promise<ExplorableConnection[]> {
-  const rows = await db.orm.public.Connection.select("id", "name", "visible")
-    .where((c) => c.id.in([...ids]))
-    .all();
-  return ids.map((id) => {
-    const row = rows.find((r) => r.id === id);
-    if (!row || (!row.visible && user.role !== "admin")) {
-      throw new HttpError(404, "There's no such connection");
-    }
-    return { id: row.id, name: row.name };
-  });
+): Promise<ExplorableConnection> {
+  const row = await db.orm.public.Connection.select("id", "name", "visible").first({ id });
+  if (!row || (!row.visible && user.role !== "admin")) {
+    throw new HttpError(404, "There's no such connection");
+  }
+  return { id: row.id, name: row.name };
 }
 
 /**

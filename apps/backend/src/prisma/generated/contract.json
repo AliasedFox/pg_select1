@@ -28,10 +28,6 @@
       "model": "SavedQuery",
       "namespace": "public"
     },
-    "saved_query_connections": {
-      "model": "SavedQueryConnection",
-      "namespace": "public"
-    },
     "sessions": {
       "model": "Session",
       "namespace": "public"
@@ -842,6 +838,13 @@
                   "plane": "domain"
                 }
               },
+              "connectionId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
               "createdAt": {
                 "nullable": false,
                 "type": {
@@ -870,6 +873,13 @@
                   "entityName": "QueryDisplay",
                   "namespaceId": "public",
                   "plane": "domain"
+                }
+              },
+              "fdw": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
                 }
               },
               "id": {
@@ -925,6 +935,22 @@
               }
             },
             "relations": {
+              "connection": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "connectionId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Connection",
+                  "namespace": "public"
+                }
+              },
               "owner": {
                 "cardinality": "N:1",
                 "nullable": true,
@@ -947,6 +973,9 @@
                 "chartKind": {
                   "column": "chart_kind"
                 },
+                "connectionId": {
+                  "column": "connection_id"
+                },
                 "createdAt": {
                   "column": "created_at"
                 },
@@ -955,6 +984,9 @@
                 },
                 "display": {
                   "column": "display"
+                },
+                "fdw": {
+                  "column": "fdw"
                 },
                 "id": {
                   "column": "id"
@@ -977,80 +1009,6 @@
               },
               "namespaceId": "public",
               "table": "saved_queries"
-            }
-          },
-          "SavedQueryConnection": {
-            "fields": {
-              "connectionId": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/uuid@1",
-                  "kind": "scalar"
-                }
-              },
-              "position": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/int4@1",
-                  "kind": "scalar"
-                }
-              },
-              "savedQueryId": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/uuid@1",
-                  "kind": "scalar"
-                }
-              }
-            },
-            "relations": {
-              "connection": {
-                "cardinality": "N:1",
-                "nullable": false,
-                "on": {
-                  "localFields": [
-                    "connectionId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "Connection",
-                  "namespace": "public"
-                }
-              },
-              "savedQuery": {
-                "cardinality": "N:1",
-                "nullable": false,
-                "on": {
-                  "localFields": [
-                    "savedQueryId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "SavedQuery",
-                  "namespace": "public"
-                }
-              }
-            },
-            "storage": {
-              "fields": {
-                "connectionId": {
-                  "column": "connection_id"
-                },
-                "position": {
-                  "column": "position"
-                },
-                "savedQueryId": {
-                  "column": "saved_query_id"
-                }
-              },
-              "namespaceId": "public",
-              "table": "saved_query_connections"
             }
           },
           "Session": {
@@ -1974,6 +1932,11 @@
                   "prefix": "saved_queries_display_check"
                 },
                 {
+                  "expression": "NOT fdw OR connection_id IS NULL",
+                  "name": "saved_queries_fdw_no_connection_efb95796",
+                  "prefix": "saved_queries_fdw_no_connection"
+                },
+                {
                   "expression": "\"scope\" IN ('personal', 'global')",
                   "name": "saved_queries_scope_check_2736efd0",
                   "prefix": "saved_queries_scope_check"
@@ -1990,6 +1953,11 @@
                     "namespaceId": "public",
                     "plane": "storage"
                   }
+                },
+                "connection_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
                 },
                 "created_at": {
                   "codecId": "pg/timestamptz-date@1",
@@ -2018,6 +1986,15 @@
                     "namespaceId": "public",
                     "plane": "storage"
                   }
+                },
+                "fdw": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
                 },
                 "id": {
                   "codecId": "pg/uuid@1",
@@ -2083,75 +2060,18 @@
                     "namespaceId": "public",
                     "tableName": "users"
                   }
-                }
-              ],
-              "indexes": [
-                {
-                  "columns": [
-                    "owner_id"
-                  ],
-                  "name": "saved_queries_owner_id_idx_ade9f347",
-                  "prefix": "saved_queries_owner_id_idx",
-                  "unique": false
-                }
-              ],
-              "primaryKey": {
-                "columns": [
-                  "id"
-                ]
-              },
-              "uniques": []
-            },
-            "saved_query_connections": {
-              "columns": {
-                "connection_id": {
-                  "codecId": "pg/uuid@1",
-                  "dataType": "pg/uuid",
-                  "nullable": false
-                },
-                "position": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
-                  "nullable": false
-                },
-                "saved_query_id": {
-                  "codecId": "pg/uuid@1",
-                  "dataType": "pg/uuid",
-                  "nullable": false
-                }
-              },
-              "foreignKeys": [
-                {
-                  "index": {
-                    "name": "saved_query_connections_saved_query_id_idx_05dd5900"
-                  },
-                  "onDelete": "cascade",
-                  "source": {
-                    "columns": [
-                      "saved_query_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "saved_query_connections"
-                  },
-                  "target": {
-                    "columns": [
-                      "id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "saved_queries"
-                  }
                 },
                 {
                   "index": {
-                    "name": "saved_query_connections_connection_id_idx_6326007a"
+                    "name": "saved_queries_connection_id_idx_6326007a"
                   },
-                  "onDelete": "cascade",
+                  "onDelete": "setNull",
                   "source": {
                     "columns": [
                       "connection_id"
                     ],
                     "namespaceId": "public",
-                    "tableName": "saved_query_connections"
+                    "tableName": "saved_queries"
                   },
                   "target": {
                     "columns": [
@@ -2167,23 +2087,22 @@
                   "columns": [
                     "connection_id"
                   ],
-                  "name": "saved_query_connections_connection_id_idx_6326007a",
-                  "prefix": "saved_query_connections_connection_id_idx",
+                  "name": "saved_queries_connection_id_idx_6326007a",
+                  "prefix": "saved_queries_connection_id_idx",
                   "unique": false
                 },
                 {
                   "columns": [
-                    "saved_query_id"
+                    "owner_id"
                   ],
-                  "name": "saved_query_connections_saved_query_id_idx_05dd5900",
-                  "prefix": "saved_query_connections_saved_query_id_idx",
+                  "name": "saved_queries_owner_id_idx_ade9f347",
+                  "prefix": "saved_queries_owner_id_idx",
                   "unique": false
                 }
               ],
               "primaryKey": {
                 "columns": [
-                  "saved_query_id",
-                  "connection_id"
+                  "id"
                 ]
               },
               "uniques": []
@@ -2554,7 +2473,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "60c40b3dbea5f43700d18cc987ee766bbf4108384f76d5f711b577cb2053ef0d"
+    "storageHash": "d99cfff486217d7bf81a6cf231ba09f535d9c4d899ae3d99fdda64681216422d"
   },
   "execution": {
     "executionHash": "9df9bad7ec966a259737d9d8afe611a0ecf50f49f2ea956fb7838f406a4703c1",
