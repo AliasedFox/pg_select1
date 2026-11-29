@@ -1,15 +1,15 @@
 # How queries reach your databases
 
-A query runs one of two ways, picked by the **fdw** checkbox in the explorer:
+A query runs one of two ways, picked in the explorer's database picker:
 
-- **On one connection** (fdw unchecked): the API runs it directly on the database picked, with `pg`. It's a plain proxy, so SQL written for that database works as it is.
-- **On every connection at once** (fdw checked): it runs in `pg_select1_fdw`, a database of its own on pg_select1's server, through postgres_fdw. Each table is written `<connection>__<schema>.<table>`, like `shop__public.orders` or `crm__billing.invoices`, so a query can join tables of different databases.
+- **On one connection** (a database picked): the API runs it directly on the database picked, with `pg`. It's a plain proxy, so SQL written for that database works as it is.
+- **On every connection at once** (**Multi-database** picked, at `/explore?multi`): it runs in `pg_select1_fdw`, a database of its own on pg_select1's server, through postgres_fdw. Each table is written `<connection>__<schema>.<table>`, like `shop__public.orders` or `crm__billing.invoices`, so a query can join tables of different databases.
 
 Where postgres_fdw isn't available, fdw queries are off and everything else still works.
 
 > **Status:** built so far, on the direct path: a pool per connection (`apps/backend/src/targets.ts`), and in the `explore` module table browsing, which lists a connection's tables, reads up to 200 rows of one and describes how one is made from the target's `pg_catalog` (its columns, constraints, indexes, triggers, the foreign keys that refer to it, a view's definition and a partitioned table's partitions), and running one SQL statement on one connection from the explorer (picking a table with no SQL written runs `select * from` it), through a cursor, 200 rows at a time. The explorer asks for the next 200 as the person scrolls near the last row, up to 10,000: each page runs the statement again and skips the rows before it through the cursor, with `synchronize_seqscans` off so a big table's scan starts in the same place each time. So a page follows the last one exactly only when the statement has an `ORDER BY` and the data hasn't changed in between. The SQL editor completes each connection's tables, views, materialized views, functions and columns from a catalog the API keeps in memory (`explore/catalog.ts`), read from every connection's `pg_catalog` by a pg-boss job as it starts and as often as the settings say (every 15 minutes unless an admin changes it on the Settings page), and only by it: a connection added or changed since the job last ran completes keywords only until the next run. All three run in a `READ ONLY` transaction with a 30-second `statement_timeout`. A run can't be cancelled: it goes on until it ends or reaches the timeout, and the browser drops the answer to one it no longer wants. Saved queries (the `query` module) keep their connections in `saved_query_connections`, first one first, and the API takes one for now. Writes on writable connections aren't built yet.
 >
-> fdw queries are built too (`apps/backend/src/fdw.ts`, `explore/fdw.ts`), from the explorer, as `POST /api/explore/fdw-query`. They can't be saved yet.
+> fdw queries are built too (`apps/backend/src/fdw.ts`, `explore/fdw.ts`), from the explorer, as `POST /api/explore/fdw-query`. With Multi-database picked, the explorer lists every database's tables as `GET /api/explore/fdw` answers them, the ones each fdw query gets, under the database's name, and the databases left out with why (hidden, no password, a password that can't be decrypted, a database that can't be read). The SQL editor completes them as `<connection>__<schema>.<table>`. They can't be saved yet.
 
 ```mermaid
 flowchart LR

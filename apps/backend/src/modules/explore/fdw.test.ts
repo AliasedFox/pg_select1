@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 
-import { connection, errorResponse, queryResult } from "@pg_select1/shared";
+import { connection, errorResponse, fdwOverview, queryResult } from "@pg_select1/shared";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { Wait } from "testcontainers";
@@ -259,4 +259,40 @@ test("logs each build and drop in fdw_builds", async () => {
     { action: "build", connectionId: null, tableCount: 1 },
     { action: "drop", connectionId: null, tableCount: null },
   ]);
+});
+
+test("says which databases it reads, with their tables, and which it leaves out and why", async () => {
+  const hidden = await addConnection("crm", { visible: false });
+  const passwordless = await addConnection("crm", { password: "" });
+  const viewer = await signedInAs("viewer");
+  async function overview(cookie: string) {
+    const res = await request("/api/explore/fdw", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const body = fdwOverview.parse(await res.json());
+    if (!body.available) throw new Error(body.reason);
+    return body;
+  }
+
+  const forAdmin = await overview(admin.cookie);
+  const shopTables = forAdmin.databases.find((d) => d.id === shop.id)?.tables;
+  // By its own schema names, without its own foreign table.
+  expect(shopTables?.map((t) => `${t.schema}.${t.name}`).toSorted()).toEqual([
+    "billing.invoices",
+    "public.orders",
+  ]);
+  expect(forAdmin.leftOut).toContainEqual({
+    id: hidden.id,
+    name: hidden.name,
+    reason: "It's hidden, and only visible databases are queried together.",
+  });
+  expect(forAdmin.leftOut).toContainEqual({
+    id: passwordless.id,
+    name: passwordless.name,
+    reason: "It has no password, which postgres_fdw needs.",
+  });
+
+  // Hidden ones aren't for a viewer to know of.
+  const forViewer = await overview(viewer.cookie);
+  expect(forViewer.leftOut.map((c) => c.id)).not.toContain(hidden.id);
+  expect(forViewer.leftOut.map((c) => c.id)).toContain(passwordless.id);
 });

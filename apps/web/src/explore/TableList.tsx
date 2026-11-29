@@ -50,7 +50,9 @@ const itemClass =
  * `onOpenFunction`; with `href`, each table is a link there too, and otherwise a button. A name
  * too long to fit is shown whole in a tooltip, and hovering a table shows a button that calls
  * `onDescribe`, to show how it's made, and one that copies its name with its schema, quoted for
- * SQL, which is all a function has. `current` is marked as the page shown.
+ * SQL, which is all a function has. `current` is marked as the page shown. With `prefix`, a
+ * table's name is copied with its schema as a multi-database query writes it,
+ * `<prefix>__<schema>`. `label` names the list, "Tables" unless given.
  */
 export function TableList({
   connection,
@@ -58,6 +60,8 @@ export function TableList({
   functions,
   current,
   href,
+  prefix,
+  label = "Tables",
   onOpen,
   onOpenFunction,
   onDescribe,
@@ -67,6 +71,8 @@ export function TableList({
   functions: TargetFunction[];
   current?: { schema: string; name: string };
   href?: (table: TargetTable) => string;
+  prefix?: string;
+  label?: string;
   onOpen: (table: TargetTable) => void;
   onOpenFunction: (fn: TargetFunction) => void;
   onDescribe: (table: TargetTable) => void;
@@ -95,7 +101,7 @@ export function TableList({
   );
 
   return (
-    <nav aria-label="Tables" className="grid animate-fade-in grid-cols-1 content-start gap-3">
+    <nav aria-label={label} className="grid animate-fade-in grid-cols-1 content-start gap-3">
       {ordered.map(([schema, inSchema]) => (
         <div key={schema}>
           <h3
@@ -122,6 +128,7 @@ export function TableList({
                     current?.schema === item.table.schema && current.name === item.table.name
                   }
                   href={href}
+                  prefix={prefix}
                   onOpen={onOpen}
                   onDescribe={onDescribe}
                 />
@@ -139,12 +146,14 @@ function TableItem({
   table: t,
   isCurrent,
   href,
+  prefix,
   onOpen,
   onDescribe,
 }: {
   table: TargetTable;
   isCurrent: boolean;
   href?: (table: TargetTable) => string;
+  prefix: string | undefined;
   onOpen: (table: TargetTable) => void;
   onDescribe: (table: TargetTable) => void;
 }) {
@@ -195,7 +204,11 @@ function TableItem({
         >
           <InfoIcon className="size-3.5" />
         </button>
-        <CopyButton value={sqlTableName(t)} label={`Copy ${t.name}`} className={rowButton} />
+        <CopyButton
+          value={sqlTableName(prefix ? { ...t, schema: `${prefix}__${t.schema}` } : t)}
+          label={`Copy ${t.name}`}
+          className={rowButton}
+        />
       </div>
     </li>
   );
