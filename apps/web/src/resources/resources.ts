@@ -6,6 +6,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/** pg_select1's repository on GitHub, where its source and issues are. */
+export const REPO_URL = "https://github.com/AliasedFox/pg_select1";
+
+/** AliasedFox, the company that makes pg_select1, whose site lists its open roles. */
+export const ALIASEDFOX_URL = "https://aliasedfox.com";
+
 /** A page about pg_select1 rather than of the app, which anyone can open, signed in or not. */
 export interface Resource {
   path: string;

@@ -3,11 +3,8 @@ import type { MouseEvent, ReactNode } from "react";
 
 import { Brand } from "@/Brand";
 import { cn } from "@/lib/utils";
-import { RESOURCES } from "@/resources/resources";
+import { ALIASEDFOX_URL, REPO_URL, RESOURCES } from "@/resources/resources";
 import { navigate } from "@/router";
-
-const REPO_URL = "https://github.com/AliasedFox/pg_select1";
-const ALIASEDFOX_URL = "https://aliasedfox.com";
 
 // The pages everyone signed in sees, as in the header.
 const MAIN_LINKS = [
