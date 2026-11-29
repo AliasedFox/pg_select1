@@ -1,0 +1,199 @@
+[
+  {
+    "id": "table.fdw_builds",
+    "label": "Create table \"fdw_builds\"",
+    "summary": "Creates table \"fdw_builds\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "fdw_builds"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"fdw_builds\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"fdw_builds\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"fdw_builds\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"fdw_builds\"",
+        "sql": "CREATE TABLE \"public\".\"fdw_builds\" (\n  \"action\" text NOT NULL,\n  \"connection_id\" uuid,\n  \"connection_name\" text NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"hash\" text,\n  \"id\" uuid NOT NULL,\n  \"settings_at\" timestamptz(3),\n  \"table_count\" int4,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"fdw_builds_action_check_8080a8cf\" CHECK (\"action\" IN ('build', 'drop'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"fdw_builds\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"fdw_builds\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"fdw_builds\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.fdw_builds.fdw_builds_connection_id_idx_6326007a",
+    "label": "Create index \"fdw_builds_connection_id_idx_6326007a\" on \"fdw_builds\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "fdw_builds_connection_id_idx_6326007a",
+        "table": "fdw_builds"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"fdw_builds_connection_id_idx_6326007a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"fdw_builds_connection_id_idx_6326007a\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"fdw_builds_connection_id_idx_6326007a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"fdw_builds_connection_id_idx_6326007a\"",
+        "sql": "CREATE INDEX \"fdw_builds_connection_id_idx_6326007a\" ON \"public\".\"fdw_builds\" (\"connection_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"fdw_builds_connection_id_idx_6326007a\" exists on \"fdw_builds\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"fdw_builds_connection_id_idx_6326007a\"",
+          "i",
+          "I",
+          "\"public\".\"fdw_builds\"",
+          "btree",
+          "[\"connection_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.fdw_builds.fdw_builds_connection_name_created_at_idx_d0e68726",
+    "label": "Create index \"fdw_builds_connection_name_created_at_idx_d0e68726\" on \"fdw_builds\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "fdw_builds_connection_name_created_at_idx_d0e68726",
+        "table": "fdw_builds"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"fdw_builds_connection_name_created_at_idx_d0e68726\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"fdw_builds_connection_name_created_at_idx_d0e68726\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"fdw_builds_connection_name_created_at_idx_d0e68726\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"fdw_builds_connection_name_created_at_idx_d0e68726\"",
+        "sql": "CREATE INDEX \"fdw_builds_connection_name_created_at_idx_d0e68726\" ON \"public\".\"fdw_builds\" (\"connection_name\", \"created_at\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"fdw_builds_connection_name_created_at_idx_d0e68726\" exists on \"fdw_builds\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"fdw_builds_connection_name_created_at_idx_d0e68726\"",
+          "i",
+          "I",
+          "\"public\".\"fdw_builds\"",
+          "btree",
+          "[\"connection_name\",\"created_at\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.fdw_builds.fdw_builds_connection_id_fkey",
+    "label": "Add foreign key \"fdw_builds_connection_id_fkey\" on \"fdw_builds\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "fdw_builds_connection_id_fkey",
+        "table": "fdw_builds"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"fdw_builds_connection_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "fdw_builds_connection_id_fkey",
+          "public",
+          "\"public\".\"fdw_builds\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"fdw_builds_connection_id_fkey\" on \"fdw_builds\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"fdw_builds_connection_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"fdw_builds\"\nADD CONSTRAINT \"fdw_builds_connection_id_fkey\"\nFOREIGN KEY (\"connection_id\")\nREFERENCES \"public\".\"connections\" (\"id\")\nON DELETE SET NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"fdw_builds_connection_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "fdw_builds_connection_id_fkey",
+          "public",
+          "\"public\".\"fdw_builds\"",
+          "f",
+          "[\"connection_id\"]",
+          "\"public\".\"connections\"",
+          "[\"id\"]",
+          "n",
+          "a"
+        ]
+      }
+    ]
+  }
+]

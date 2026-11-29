@@ -71,26 +71,34 @@ export async function readTarget<T>(
   try {
     return await readOnly(connection, work);
   } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error instanceof ConnectError) {
-      throw new HttpError(
-        502,
-        user.role === "admin"
-          ? describeConnectError(error.cause, connection.target)
-          : `${connection.name} can't be reached right now. An admin can test its connection.`,
-      );
-    }
-    // 57014 is query_canceled, which the statement timeout raises.
-    if (error instanceof DatabaseError && error.code === "57014") {
-      throw new HttpError(
-        504,
-        `The database didn't answer within ${STATEMENT_TIMEOUT_MS / 1000} seconds`,
-      );
-    }
-    // Once connected, Postgres's errors are about the query, like a table the role can't read.
-    if (error instanceof DatabaseError) throw new HttpError(502, error.message);
-    throw error;
+    throw asHttpError(error, user);
   }
+}
+
+/**
+ * Says what went wrong reading a database as an HTTP error, as {@link readTarget} documents, for
+ * `user`, and answers any other error as it is, to be thrown.
+ */
+export function asHttpError(error: unknown, user: SessionUser): unknown {
+  if (error instanceof HttpError) return error;
+  if (error instanceof ConnectError) {
+    return new HttpError(
+      502,
+      user.role === "admin"
+        ? describeConnectError(error.cause, error.connection.target)
+        : `${error.connection.name} can't be reached right now. An admin can test its connection.`,
+    );
+  }
+  // 57014 is query_canceled, which the statement timeout raises.
+  if (error instanceof DatabaseError && error.code === "57014") {
+    return new HttpError(
+      504,
+      `The database didn't answer within ${STATEMENT_TIMEOUT_MS / 1000} seconds`,
+    );
+  }
+  // Once connected, Postgres's errors are about the query, like a table the role can't read.
+  if (error instanceof DatabaseError) return new HttpError(502, error.message);
+  return error;
 }
 
 /**
@@ -448,35 +456,48 @@ export async function runQuery(
     // answer its rows in another order each time. Off, a page's rows follow the last page's more
     // often for a statement that doesn't order them.
     await client.query("SET LOCAL synchronize_seqscans = off");
-
-    let read: Awaited<ReturnType<typeof readCursor>>;
-    const started = performance.now();
-    try {
-      // One row past the cap says whether there are more, as for a table.
-      read = await readCursor(client, sql, offset, ROW_CAP + 1);
-    } catch (error) {
-      if (error instanceof DatabaseError && error.message.includes("multiple commands")) {
-        throw new HttpError(400, "Run one statement at a time");
-      }
-      throw error;
-    }
-    const durationMs = Math.round(performance.now() - started);
-
-    const types = await client.query<{ type: string }>(
-      `SELECT pg_catalog.format_type(t.oid, t.mod) AS type
-         FROM unnest($1::oid[], $2::int4[]) WITH ORDINALITY AS t(oid, mod, n)
-        ORDER BY t.n`,
-      [read.fields.map((f) => f.dataTypeID), read.fields.map((f) => f.dataTypeModifier)],
-    );
-    return {
-      columns: read.fields.map((field, index) => ({
-        name: field.name,
-        type: types.rows[index]?.type ?? "unknown",
-      })),
-      rows: read.rows.slice(0, ROW_CAP),
-      truncated: read.rows.length > ROW_CAP,
-      rowCap: ROW_CAP,
-      durationMs,
-    };
+    return readPage(client, sql, offset);
   });
+}
+
+/**
+ * Runs one SQL statement on a client already in a transaction and answers a page of its rows, as
+ * {@link runQuery} documents.
+ *
+ * @throws {HttpError} a 400 for SQL of several statements, and as `pg` does when it fails.
+ */
+export async function readPage(
+  client: PoolClient,
+  sql: string,
+  offset: number,
+): Promise<QueryResult> {
+  let read: Awaited<ReturnType<typeof readCursor>>;
+  const started = performance.now();
+  try {
+    // One row past the cap says whether there are more, as for a table.
+    read = await readCursor(client, sql, offset, ROW_CAP + 1);
+  } catch (error) {
+    if (error instanceof DatabaseError && error.message.includes("multiple commands")) {
+      throw new HttpError(400, "Run one statement at a time");
+    }
+    throw error;
+  }
+  const durationMs = Math.round(performance.now() - started);
+
+  const types = await client.query<{ type: string }>(
+    `SELECT pg_catalog.format_type(t.oid, t.mod) AS type
+       FROM unnest($1::oid[], $2::int4[]) WITH ORDINALITY AS t(oid, mod, n)
+      ORDER BY t.n`,
+    [read.fields.map((f) => f.dataTypeID), read.fields.map((f) => f.dataTypeModifier)],
+  );
+  return {
+    columns: read.fields.map((field, index) => ({
+      name: field.name,
+      type: types.rows[index]?.type ?? "unknown",
+    })),
+    rows: read.rows.slice(0, ROW_CAP),
+    truncated: read.rows.length > ROW_CAP,
+    rowCap: ROW_CAP,
+    durationMs,
+  };
 }

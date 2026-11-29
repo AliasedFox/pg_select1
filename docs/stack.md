@@ -1,6 +1,6 @@
 # Stack
 
-Every language, tool, library, service and approach pg_select1 uses, and where each lives. pg_select1 is an open-source tool people run themselves, on a laptop or a server, so it needs nothing but Postgres to run. It explores and alerts on PostgreSQL databases only. Queries across databases need the postgres_fdw extension in pg_select1's database, which most hosts have.
+Every language, tool, library, service and approach pg_select1 uses, and where each lives. pg_select1 is an open-source tool people run themselves, on a laptop or a server, so it needs nothing but Postgres to run. It explores and alerts on PostgreSQL databases only. fdw queries, across every database at once, need the postgres_fdw extension on pg_select1's server, which most hosts have.
 
 > **Status:** the skeleton is in place: the workspaces, tooling, local stack, Docker image and executable, with a health check end to end. Modules and files that don't exist yet are listed where they will go. Not set up yet: the sample target Postgres (it comes with the explorer) and the Claude Code `Stop` hook.
 
@@ -13,7 +13,8 @@ flowchart LR
     web["web app<br/>React + Vite<br/>served as static files"]
     api["API<br/>Bun, Express + pg-boss"]
   end
-  meta[("pg_select1's own database<br/>PostgreSQL, postgres_fdw optional<br/>Prisma owns public")]
+  meta[("pg_select1's own database<br/>PostgreSQL<br/>Prisma owns public")]
+  fdw[("pg_select1_fdw<br/>same server, postgres_fdw<br/>foreign tables only")]
   targets[("Your databases<br/>PostgreSQL<br/>read-only by default")]
   notify["Notifications<br/>Slack, webhooks"]
 
@@ -21,28 +22,28 @@ flowchart LR
   browser -- "HTTPS, session cookie" --> api
   api -- "Prisma, as select1" --> meta
   api -- "one connection: pg, a pool per connection" --> targets
-  api -- "several connections: pg, as select1_query" --> meta
-  meta -- "postgres_fdw, a foreign server per connection" --> targets
+  api -- "fdw: pg, as select1_query" --> fdw
+  fdw -- "postgres_fdw, a foreign server per connection" --> targets
   api --> notify
 ```
 
 Two kinds of database, kept apart throughout:
 
-- **pg_select1's own database** holds its users, connections, saved queries, dashboards, alerts and alert runs, which Prisma owns in `public`, and pg-boss's jobs and schedules, which pg-boss owns in `pgboss`. Where it has postgres_fdw, it also holds a foreign server for each connection used across connections, with that target's tables as foreign tables in the connection's schemas.
-- **Your databases** are the ones people explore and alert on. A query on one connection runs directly on its database with `pg`. A query on two or more runs in pg_select1's database, through postgres_fdw. pg_select1 never uses Prisma on them, never migrates them, and writes to them only when a connection is explicitly marked writable.
+- **pg_select1's own database** holds its users, connections, saved queries, dashboards, alerts and alert runs, which Prisma owns in `public`, and pg-boss's jobs and schedules, which pg-boss owns in `pgboss`. fdw queries' foreign servers and foreign tables are in a database of their own on the same server, `pg_select1_fdw`, never in this one.
+- **Your databases** are the ones people explore and alert on. A query runs directly on the connection picked with `pg`, or, with the fdw flag, on all of them at once in `pg_select1_fdw`, through postgres_fdw. pg_select1 never uses Prisma on them, never migrates them, and writes to them only when a connection is explicitly marked writable.
 
 [`queries.md`](queries.md) has the design: how a query's connections pick its path, the names, the roles, and how the safety rules hold on each path.
 
 ## Languages
 
-| What                   | Where                                                                                                                                                                                  |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TypeScript (7, strict) | Everything: apps, shared package, tests, stories, config, and the Prisma schema (`apps/backend/src/prisma/contract.ts`). `noUncheckedIndexedAccess` and `verbatimModuleSyntax` are on. |
-| TSX (React)            | The web app.                                                                                                                                                                           |
-| SQL                    | Migrations in `apps/backend/migrations/`, the catalog queries that introspect target databases, the DDL that sets up a connection's foreign server and foreign tables, test fixtures.  |
-| CSS (Tailwind v4)      | `apps/web/src/index.css`: the theme, with no `tailwind.config`.                                                                                                                        |
-| Markdown + Mermaid     | `docs/`, `README.md`, `AGENTS.md`, and the agent skills.                                                                                                                               |
-| YAML                   | `compose.yaml` (local stack, and the example for self-hosting) and the GitHub Actions workflows.                                                                                       |
+| What                   | Where                                                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript (7, strict) | Everything: apps, shared package, tests, stories, config, and the Prisma schema (`apps/backend/src/prisma/contract.ts`). `noUncheckedIndexedAccess` and `verbatimModuleSyntax` are on.                    |
+| TSX (React)            | The web app.                                                                                                                                                                                              |
+| SQL                    | Migrations in `apps/backend/migrations/`, the catalog queries that introspect target databases, the DDL that sets up a connection's foreign server and foreign tables in `pg_select1_fdw`, test fixtures. |
+| CSS (Tailwind v4)      | `apps/web/src/index.css`: the theme, with no `tailwind.config`.                                                                                                                                           |
+| Markdown + Mermaid     | `docs/`, `README.md`, `AGENTS.md`, and the agent skills.                                                                                                                                                  |
+| YAML                   | `compose.yaml` (local stack, and the example for self-hosting) and the GitHub Actions workflows.                                                                                                          |
 
 ## Runtime, packages and the monorepo
 
@@ -70,18 +71,18 @@ One `src/index.ts` of Zod schemas for every request and response, the types infe
 
 The API is split by product area into modules in `apps/backend/src/modules/<name>/`. They share one Prisma contract and one Postgres schema (`public`) in pg_select1's database:
 
-| Module       | What it holds                                                                                                                                                                                                                                                                                                                                        |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user`       | Users and their roles (admin, editor, viewer), invites and set-password links, `pg_select1 user add`, each user's own settings (their theme)                                                                                                                                                                                                         |
-| `connection` | Connections to target databases, their encrypted credentials, whether they're visible to everyone or only to admins, read-only and limits settings, the address pg_select1's database sees them at, connection tests, and, for connections used across connections, their foreign servers, user mappings and foreign tables, refreshed on a schedule |
-| `explore`    | Schema introspection on the target's own catalog (schemas, tables, columns, indexes, constraints), table browsing, ad-hoc queries on one connection or across several                                                                                                                                                                                |
-| `query`      | Saved queries, how each one's result is shown (a table, a chart of its kind, its columns read from their order, or a number), their history and last results                                                                                                                                                                                         |
-| `dashboard`  | Dashboards: saved queries shown one under another, in order, each as the query says it's shown, personal or shared with everyone like a saved query                                                                                                                                                                                                  |
-| `alert`      | Alerts, their schedules and conditions, alert runs, the ok → triggered → resolved state                                                                                                                                                                                                                                                              |
-| `notify`     | Notification channels (Slack, webhook), deliveries and their retries                                                                                                                                                                                                                                                                                 |
-| `settings`   | pg_select1's settings, which admins change from the Settings page: one row in `settings`, defaults until one is first changed, such as how often the SQL editor's catalog is read                                                                                                                                                                    |
+| Module       | What it holds                                                                                                                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`       | Users and their roles (admin, editor, viewer), invites and set-password links, `pg_select1 user add`, each user's own settings (their theme)                                                                         |
+| `connection` | Connections to target databases, their encrypted credentials, whether they're visible to everyone or only to admins, read-only and limits settings, the address pg_select1's database sees them at, connection tests |
+| `explore`    | Schema introspection on the target's own catalog (schemas, tables, columns, indexes, constraints), table browsing, ad-hoc queries on one connection or, with fdw, on all of them                                     |
+| `query`      | Saved queries, how each one's result is shown (a table, a chart of its kind, its columns read from their order, or a number), their history and last results                                                         |
+| `dashboard`  | Dashboards: saved queries shown one under another, in order, each as the query says it's shown, personal or shared with everyone like a saved query                                                                  |
+| `alert`      | Alerts, their schedules and conditions, alert runs, the ok → triggered → resolved state                                                                                                                              |
+| `notify`     | Notification channels (Slack, webhook), deliveries and their retries                                                                                                                                                 |
+| `settings`   | pg_select1's settings, which admins change from the Settings page: one row in `settings`, defaults until one is first changed, such as how often the SQL editor's catalog is read                                    |
 
-Each module has the same shape: `api.ts` (its `endpoints` list), `service.ts` (the logic), `jobs.ts` (its background jobs), and tests next to each file. `modules/index.ts` registers them all. Shared plumbing sits in `src/`: `cli.ts` (the command line the executable and image start in: `serve`, the default, and `user add`), `app.ts` (the Express app), `api.ts` (starts the workers and serves, the web app included), `endpoint.ts` (every endpoint says who may call it: `public`, `user` or `admin`), `auth.ts` (Better Auth, at `/api/auth`), `job.ts` (every job names its queue, its handler and, when it runs on its own, its cron schedule), `jobs.ts` (pg-boss: starting it with the modules' `jobs`, sending to a queue, stopping gracefully), `crypto.ts`, `targets.ts` (a `pg` pool per connection), `run.ts` (running people's SQL on either path, with its limits), `fdw.ts` (the start-up check, the `select1_query` pool, and the DDL for foreign servers, user mappings and foreign tables), `db.ts`.
+Each module has the same shape: `api.ts` (its `endpoints` list), `service.ts` (the logic), `jobs.ts` (its background jobs), and tests next to each file. `modules/index.ts` registers them all. Shared plumbing sits in `src/`: `cli.ts` (the command line the executable and image start in: `serve`, the default, and `user add`), `app.ts` (the Express app), `api.ts` (starts the workers and serves, the web app included), `endpoint.ts` (every endpoint says who may call it: `public`, `user` or `admin`), `auth.ts` (Better Auth, at `/api/auth`), `job.ts` (every job names its queue, its handler and, when it runs on its own, its cron schedule), `jobs.ts` (pg-boss: starting it with the modules' `jobs`, sending to a queue, stopping gracefully), `crypto.ts`, `targets.ts` (a `pg` pool per connection), `run.ts` (running people's SQL on either path, with its limits), `fdw.ts` (the `pg_select1_fdw` database: setting it up at start-up, the `select1_query` pool, and the DDL for each connection's foreign server, user mapping and foreign tables), `db.ts`.
 
 ### Web app areas
 
@@ -94,12 +95,12 @@ Each module has the same shape: `api.ts` (its `endpoints` list), `service.ts` (t
 | **Express 5**          | The HTTP API, and serving the web app's build. Routes are declared in `endpoints` lists, which apply the sign-in and role guards.                                                                                                                                                                                                                                                                           |
 | **Zod 4**              | Validating every request (`parseRequest()`) against `packages/shared`'s schemas.                                                                                                                                                                                                                                                                                                                            |
 | **Prisma 8** (RC)      | ORM and migrations for pg_select1's own database. The schema is TypeScript: one `src/prisma/contract.ts` built with `defineContract` (`@prisma/orm-postgres/contract-builder`). `prisma contract emit` writes `contract.json` and `contract.d.ts` into `src/prisma/generated/`; `prisma migration plan` writes a migration and `prisma db migrate` applies it. On the release candidate until 8.0.0 is out. |
-| **PostgreSQL**         | pg_select1's own database (17 locally; Prisma 8 needs 15 or later). Prisma's tables are in `public`, pg-boss's in `pgboss`, and the foreign tables of each connection used across connections in its own schemas.                                                                                                                                                                                           |
-| **postgres_fdw**       | Optional: queries across connections. A foreign server and a user mapping for each connection used across connections, and foreign tables for its tables. Created by a check at start-up, not a migration. It isn't a trusted extension, so creating it takes a superuser, or an admin creating it beforehand. Without it, queries across connections are off.                                              |
+| **PostgreSQL**         | pg_select1's own database (17 locally; Prisma 8 needs 15 or later). Prisma's tables are in `public` and pg-boss's in `pgboss`. fdw queries use a second database on the same server, `pg_select1_fdw`.                                                                                                                                                                                                      |
+| **postgres_fdw**       | Optional: fdw queries, on every connection at once. In `pg_select1_fdw`, a foreign server and a user mapping for each connection, and foreign tables built from its catalog. Created at start-up, not by a migration. It isn't a trusted extension, so creating it takes a superuser, or an admin creating it beforehand. Without it, fdw queries are off.                                                  |
 | **pg** (node-postgres) | Running people's SQL: directly on a target, from one pool per connection, or in pg_select1's database as `select1_query`, from its own pool. Both with `statement_timeout`, read-only transactions, a cursor for the row cap and column type metadata.                                                                                                                                                      |
 | **pg-boss**            | Running alerts on their schedules, sending notifications with retries, and housekeeping, stored in Postgres and run in the API process.                                                                                                                                                                                                                                                                     |
 | **Better Auth**        | Accounts and sessions in pg_select1's own database, with email and password, and OIDC for single sign-on on a server. Sign-up is off: admins invite people, and the invite is a link to Better Auth's reset-password flow. Its tables are in the Prisma contract; it reads and writes them through `pg`.                                                                                                    |
-| **Web Crypto**         | Encrypting connection credentials at rest with AES-GCM, under a key from `PG_SELECT1_SECRET_KEY`, and deriving `select1_query`'s password from it. The user mappings postgres_fdw needs, for connections used across connections, are the credentials' only plain copy.                                                                                                                                     |
+| **Web Crypto**         | Encrypting connection credentials at rest with AES-GCM, under a key from `PG_SELECT1_SECRET_KEY`, and deriving `select1_query`'s password from it. The user mappings postgres_fdw needs, in `pg_select1_fdw`, are the credentials' only plain copy.                                                                                                                                                         |
 
 ## Frontend
 
@@ -186,7 +187,7 @@ Backend tests are integration tests over HTTP (`request()` from `test/api.ts`), 
 
 ## Local development
 
-- **Docker** and **Docker Compose** (`compose.yaml`, `Dockerfile.dev`): `bun run up` starts pg_select1's Postgres and a sample target Postgres seeded with demo data, runs migrations, then the API, web app and Storybook with hot reload through `docker compose watch`.
+- **Docker** and **Docker Compose** (`compose.yaml`, `Dockerfile.dev`): `bun run up` starts pg_select1's Postgres and a sample target Postgres seeded with demo data, runs migrations, then the API, web app and Storybook with hot reload through `docker compose up --watch`, which stops them all on Ctrl+C.
 - **pgweb** (temporary): browses and queries pg_select1's own database on 8091 until pg_select1's explorer can. Then it's removed, and the stack uses pg_select1 itself on the sample target. The sample target is a connection at `localhost:5441` from the API, and at `sample:5432` from pg_select1's database, since postgres_fdw connects from inside the `db` container.
 - A **Claude Code `Stop` hook** (`.claude/settings.json`) applies new migrations to the stack's database after each reply.
 
@@ -213,7 +214,7 @@ Settings come from environment variables (`DATABASE_URL`, `PG_SELECT1_SECRET_KEY
 
 ## Third-party services
 
-None are required: pg_select1 runs with only Postgres. postgres_fdw, for queries across connections, ships with Postgres.
+None are required: pg_select1 runs with only Postgres. postgres_fdw, for fdw queries, ships with Postgres.
 
 | Service            | Used for                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------ |
@@ -228,10 +229,10 @@ None are required: pg_select1 runs with only Postgres. postgres_fdw, for queries
 - **One process, one origin**: the API serves the web app's build, so running pg_select1 means running one thing, in a container or as a binary.
 - **Shared API schemas**: Zod schemas in `packages/shared` validate requests on the API and type responses in the web app.
 - **Jobs in Postgres**: pg-boss keeps jobs and schedules in pg_select1's database, so there's no Redis or queue service. Handlers are safe to run twice.
-- **One connection direct, several through postgres_fdw**: the connections a query lists pick its path, never its SQL. A query on one runs directly on that database, a plain proxy. A query on two or more runs in pg_select1's database on foreign tables, joined there. Where pg_select1's database has no postgres_fdw, only the second is off.
+- **One connection direct, fdw on all of them**: the fdw flag picks the path, never the SQL. Without it, a query runs directly on the database picked, a plain proxy. With it, it runs in `pg_select1_fdw` on foreign tables written `<connection>__<schema>.<table>`. Where the server has no postgres_fdw, only the second is off.
 - **Safe by default on target databases**: every connection is read-only unless marked otherwise. Queries run in `READ ONLY` transactions with a `statement_timeout`, which is what stops a long one, and a row cap, on both paths. Across connections they also run as `select1_query`, which can't read pg_select1's own tables, on foreign servers that aren't `updatable` unless the connection is writable.
-- **Never Prisma on target databases**: they're arbitrary schemas, so the `connection`, `explore` and `alert` modules use `pg` and SQL against the target's `pg_catalog`, its tables, and the foreign tables that stand for them. Prisma never touches the connections' schemas in pg_select1's database.
-- **Credentials encrypted at rest**: passwords and connection strings are encrypted in pg_select1's tables, decrypted only in the API's memory to open a pool, never logged and never sent back to the browser. Their only plain copy is the postgres_fdw user mapping of a connection used across connections, which `select1_query` can't read.
+- **Never Prisma on target databases**: they're arbitrary schemas, so the `connection`, `explore` and `alert` modules use `pg` and SQL against the target's `pg_catalog`, its tables, and the foreign tables that stand for them in `pg_select1_fdw`, which Prisma never touches.
+- **Credentials encrypted at rest**: passwords and connection strings are encrypted in pg_select1's tables, decrypted only in the API's memory to open a pool, never logged and never sent back to the browser. Their only plain copy is each connection's postgres_fdw user mapping in `pg_select1_fdw`, which `select1_query` can't read.
 - **Alerts notify on change, not on every run**: an alert notifies when it goes from ok to triggered and again when it resolves, so a broken table doesn't page you every minute.
 - **Append-only history**: alert runs and notification deliveries are only ever added.
 - **Polling, not push**: the web app polls for running queries and alert state; there are no WebSockets.

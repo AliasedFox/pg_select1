@@ -1,4 +1,5 @@
-# The local stack: `bun run up` starts it with hot reload (`docker compose watch`).
+# The local stack: `bun run up` starts it with hot reload (`docker compose up --watch`), and Ctrl+C
+# stops it.
 # Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026, pgweb 8091.
 name: pg_select1
 

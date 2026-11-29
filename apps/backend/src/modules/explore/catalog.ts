@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type {
   CatalogTable,
   ResultColumn,
@@ -14,13 +16,17 @@ import { explorableTarget, listTargets } from "../connection/service";
 import { readSettings } from "../settings/service";
 import { readOnly, readTableList, readTarget, relkinds } from "./service";
 
-// A connection's tables with their columns, and its functions, as last read from its database,
-// with when the connection's settings last changed as of that read, since a read from before
-// then may be another database's.
-interface Catalog {
+/**
+ * A connection's tables with their columns, and its functions, as last read from its database,
+ * with when the connection's settings last changed as of that read, since a read from before then
+ * may be another database's. `hash` is a SHA-256 of its tables, their kinds and columns, which
+ * is the same from one read to the next until one of them changes.
+ */
+export interface Catalog {
   tables: CatalogTable[];
   functions: TargetFunction[];
   version: string;
+  hash: string;
 }
 
 // Every connection's catalog, by its id, in the API's memory: it's one process, and a restart
@@ -54,10 +60,15 @@ async function readCatalog(connection: PooledTarget): Promise<Catalog> {
       if (!list) columns.set(key, (list = []));
       list.push({ name, type });
     }
+    const withColumns = tables.map((t) => ({
+      ...t,
+      columns: columns.get(`${t.schema}\0${t.name}`) ?? [],
+    }));
     return {
-      tables: tables.map((t) => ({ ...t, columns: columns.get(`${t.schema}\0${t.name}`) ?? [] })),
+      tables: withColumns,
       functions,
       version: connection.updatedAt.toISOString(),
+      hash: createHash("sha256").update(JSON.stringify(withColumns)).digest("hex"),
     };
   });
 }
@@ -114,6 +125,20 @@ export async function catalogOf(connectionId: string, user: SessionUser): Promis
   const catalog = catalogs.get(connection.id);
   if (catalog?.version !== connection.updatedAt.toISOString()) return { tables: [], functions: [] };
   return { tables: catalog.tables, functions: catalog.functions };
+}
+
+/**
+ * Answers a connection's catalog as the job last read it, or reads it now when there's none from
+ * its settings as they are, as for one added since the job last ran, and keeps it.
+ *
+ * @throws {ConnectError} when its database can't be reached, and as `pg` does when reading fails.
+ */
+export async function catalogFor(connection: PooledTarget): Promise<Catalog> {
+  const kept = catalogs.get(connection.id);
+  if (kept?.version === connection.updatedAt.toISOString()) return kept;
+  const catalog = await readCatalog(connection);
+  catalogs.set(connection.id, catalog);
+  return catalog;
 }
 
 const REFRESH_JOB = "explore-refresh-catalogs";
