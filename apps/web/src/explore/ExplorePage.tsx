@@ -1,4 +1,5 @@
 import {
+  type CatalogTable,
   type ChartKind,
   MAX_QUERY_ROWS,
   type Me,
@@ -27,7 +28,6 @@ import { ResultNumber } from "@/components/ResultNumber";
 import { RowsGrid } from "@/components/RowsGrid";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Paste } from "@/editor/paste";
 import { SqlEditor, type SqlEditorHandle } from "@/editor/SqlEditor";
 import { describeError } from "@/lib/api";
@@ -42,15 +42,17 @@ import { navigate, useSearchParams } from "@/router";
 
 import {
   fetchExplorableConnections,
+  fetchFdwOverview,
   fetchFunctionDefinition,
   fetchCatalog,
   fetchTables,
   runFdwQuery,
   runQuery,
 } from "./api";
-import { DatabaseSelect, NoDatabases } from "./DatabaseSelect";
+import { DatabaseSelect, MULTI_DATABASE, NoDatabases } from "./DatabaseSelect";
 import { useSqlHistory } from "./history";
 import { HistoryDialog } from "./HistoryDialog";
+import { MultiDatabaseList } from "./MultiDatabaseList";
 import { TableList } from "./TableList";
 import { TableStructureDialog } from "./TableStructureDialog";
 
@@ -59,18 +61,18 @@ type Answer = { kind: "done"; result: QueryResult } | { kind: "failed"; message:
 // What the last run to end answered, kept on screen while the next one runs, rather than
 // swapped for a spinner and back. `n` counts runs, so each answer fades in anew. `sql` is what
 // was run, which the pages after the first run again, whatever the editor holds by then, and
-// `fdw` whether it ran on every database through postgres_fdw.
+// `on` where: a connection's id, or {@link MULTI_DATABASE} for every database at once.
 interface Outcome {
   answer: Answer;
-  connectionId: string;
-  fdw: boolean;
+  on: string;
   sql: string;
   n: number;
 }
 
-// Runs a page of `sql` on one connection's database, or with fdw on every one.
-function runOn(connectionId: string, fdw: boolean, sql: string, offset = 0): Promise<QueryResult> {
-  return fdw ? runFdwQuery(sql, offset) : runQuery(connectionId, sql, offset);
+// Runs a page of `sql` on one connection's database, by its id, or on every one at once, through
+// postgres_fdw, for MULTI_DATABASE.
+function runOn(on: string, sql: string, offset = 0): Promise<QueryResult> {
+  return on === MULTI_DATABASE ? runFdwQuery(sql, offset) : runQuery(on, sql, offset);
 }
 
 // Below the rows: nothing, the next page loading, or why it didn't.
@@ -132,6 +134,9 @@ function ViewToggle({ value, onChange }: { value: View; onChange: (view: View) =
 // How long a run goes before it says it's running, so a quick one doesn't flash a spinner.
 const SLOW_MS = 300;
 
+// The explorer's address for a multi-database query, which can't be saved yet.
+const MULTI_PATH = "/explore?multi";
+
 // The explorer's address on a database, with a saved query open or not.
 function explorePath(connection: string | undefined, queryId: string | null): string {
   const params = new URLSearchParams(connection ? { connection } : {});
@@ -179,9 +184,12 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * The versions of the SQL as it's written are kept in memory, until the page is left or
  * reloaded, and one can be put back from the History dialog.
  *
- * With **fdw** checked, a query runs on every database the person can explore at once, through
- * postgres_fdw, with each table written as `<connection>__<schema>.<table>`, as a table clicked
- * is then. Such a query can't be saved yet.
+ * Picking **Multi-database** (`?multi`) runs queries on every visible database at once, through
+ * postgres_fdw, with each table written as `<connection>__<schema>.<table>`. The tables listed
+ * beside it are then every such database's, under its name, written that way when clicked or
+ * copied, and so are those the editor completes; the databases left out are listed below them,
+ * with why. A query that names a table that doesn't exist says how to write one. Such a query
+ * can't be saved yet.
  */
 export function ExplorePage({ user }: { user: Me }) {
   const isAdmin = user.role === "admin";
@@ -192,13 +200,19 @@ export function ExplorePage({ user }: { user: Me }) {
   const [openError, setOpenError] = useState<{ id: string; message: string } | null>(null);
   // The saved query in the address, once it's loaded.
   const savedQuery = opened?.id === queryId ? opened : undefined;
+  // Whether queries run on every database at once, through postgres_fdw.
+  const multi = params.has("multi");
   // The database in the address, else the open saved query's.
-  const chosenName = params.get("connection") ?? savedQuery?.connections[0]?.name ?? null;
+  const chosenName = multi
+    ? null
+    : (params.get("connection") ?? savedQuery?.connections[0]?.name ?? null);
   const [sql, setSql] = useState("");
   const history = useSqlHistory(sql);
   const [historyDialog, setHistoryDialog] = useState(false);
-  // The table whose structure is shown, if any.
-  const [described, setDescribed] = useState<TargetTable | undefined>(undefined);
+  // The table whose structure is shown, if any, and the connection it's in.
+  const [described, setDescribed] = useState<
+    { connectionId: string; table: TargetTable } | undefined
+  >(undefined);
   // Why the function clicked last couldn't be loaded, if it couldn't.
   const [functionError, setFunctionError] = useState<string | undefined>(undefined);
   // The definition of the function opened last, which isn't run: a `CREATE FUNCTION` would only
@@ -231,8 +245,6 @@ export function ExplorePage({ user }: { user: Me }) {
   // The saved query asked for last, so it's loaded once, not again after it's saved.
   const asked = useRef<string | undefined>(undefined);
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
-  // Whether a run goes on every database at once, through postgres_fdw.
-  const [fdw, setFdw] = useState(false);
   const [saveDialog, setSaveDialog] = useState(false);
   const saves = useRef(0);
   // The saved query just opened, to run once its database is picked.
@@ -242,10 +254,13 @@ export function ExplorePage({ user }: { user: Me }) {
   // With none in the address, the first database is picked, once a saved query being opened has
   // said whether it has one of its own, so its tables aren't loaded for nothing.
   const opening = queryId !== null && !savedQuery && openError?.id !== queryId;
-  const connection =
-    list.find((c) => c.name === chosenName) ??
-    (chosenName === null && !opening ? list[0] : undefined);
+  const connection = multi
+    ? undefined
+    : (list.find((c) => c.name === chosenName) ??
+      (chosenName === null && !opening ? list[0] : undefined));
   const connectionId = connection?.id;
+  // Where a run goes: the connection picked, or every database at once.
+  const on = multi ? MULTI_DATABASE : connectionId;
 
   const loadTables = useMemo(
     () => (connectionId ? () => fetchTables(connectionId) : null),
@@ -259,6 +274,19 @@ export function ExplorePage({ user }: { user: Me }) {
     [connectionId],
   );
   const catalog = useLoaded(loadCatalog);
+  // Which databases a multi-database query reads, with their tables, read again each time it's
+  // picked.
+  const loadOverview = useMemo(() => (multi ? () => fetchFdwOverview() : null), [multi]);
+  const overview = useLoaded(loadOverview);
+  const multiTables = useMemo<CatalogTable[] | undefined>(
+    () =>
+      overview.kind === "loaded" && overview.value.available
+        ? overview.value.databases.flatMap((d) =>
+            d.tables.map((t) => ({ ...t, schema: `${d.name}__${t.schema}` })),
+          )
+        : undefined,
+    [overview],
+  );
 
   // Opens the saved query in the address: its SQL goes in the editor, and its result is shown as
   // it was saved.
@@ -297,7 +325,7 @@ export function ExplorePage({ user }: { user: Me }) {
 
   // Runs `text`, the SQL as written unless given.
   const start = (text = sql) => {
-    if (!connectionId || !text.trim() || text === functionSql || current.current) return;
+    if (!on || !text.trim() || text === functionSql || current.current) return;
     history.keep(text);
     // The next page of the last result won't be wanted once this one's in.
     page.current = undefined;
@@ -314,10 +342,10 @@ export function ExplorePage({ user }: { user: Me }) {
       if (current.current !== id) return;
       current.current = undefined;
       runs.current += 1;
-      setOutcome({ answer, connectionId, fdw, sql: text, n: runs.current });
+      setOutcome({ answer, on, sql: text, n: runs.current });
       setStatus("idle");
     };
-    runOn(connectionId, fdw, text).then(
+    runOn(on, text).then(
       (result) => {
         settle({ kind: "done", result });
       },
@@ -365,8 +393,10 @@ export function ExplorePage({ user }: { user: Me }) {
   }, [savedQuery, connectionId]);
 
   // What was run on another database than the one picked now, as after going back, isn't shown.
-  const shown = outcome?.connectionId === connection?.id ? outcome : undefined;
+  const shown = outcome && outcome.on === on ? outcome : undefined;
   const answer = shown?.answer;
+  // A table as a multi-database query writes it, for the hint when one doesn't exist.
+  const multiExample = multiTables?.[0] && sqlTableName(multiTables[0]);
 
   // Reads the page after the rows shown, if there's one to read and nothing's reading it yet,
   // and adds its rows to theirs. One that failed is read again only when asked to.
@@ -380,7 +410,7 @@ export function ExplorePage({ user }: { user: Me }) {
     page.current = id;
     setPaging({ kind: "loading" });
     const { n } = shown;
-    runOn(shown.connectionId, shown.fdw, shown.sql, result.rows.length).then(
+    runOn(shown.on, shown.sql, result.rows.length).then(
       (next) => {
         if (page.current !== id) return;
         page.current = undefined;
@@ -428,7 +458,7 @@ export function ExplorePage({ user }: { user: Me }) {
           <aside className="grid grid-cols-1 content-start gap-3">
             <DatabaseSelect
               connections={list}
-              value={connection?.name}
+              value={multi ? MULTI_DATABASE : connection?.name}
               onChange={(name) => {
                 drop();
                 // A saved query opened without its database isn't run on the one picked instead.
@@ -437,9 +467,42 @@ export function ExplorePage({ user }: { user: Me }) {
                 setFunctionError(undefined);
                 setOutcome(undefined);
                 setStatus("idle");
-                navigate(explorePath(name, queryId));
+                navigate(name === MULTI_DATABASE ? MULTI_PATH : explorePath(name, queryId));
               }}
             />
+
+            {overview.kind === "loading" && <Loading />}
+            {overview.kind === "failed" && (
+              <p role="alert" className="animate-fade-in text-sm text-destructive">
+                Couldn't list databases: {overview.message}
+              </p>
+            )}
+            {overview.kind === "loaded" && !overview.value.available && (
+              <p className="animate-fade-in text-sm text-muted-foreground">
+                Multi-database queries are off: {overview.value.reason}
+              </p>
+            )}
+            {overview.kind === "loaded" && overview.value.available && (
+              <MultiDatabaseList
+                overview={overview.value}
+                onOpen={(database, t) => {
+                  openings.current += 1;
+                  setFunctionError(undefined);
+                  const text = `select * from ${sqlTableName({
+                    ...t,
+                    schema: `${database.name}__${t.schema}`,
+                  })}`;
+                  history.keep(sql);
+                  setSql(text);
+                  setView("table");
+                  drop();
+                  start(text);
+                }}
+                onDescribe={(database, table) => {
+                  setDescribed({ connectionId: database.id, table });
+                }}
+              />
+            )}
 
             {tables.kind === "loading" && <Loading />}
             {tables.kind === "failed" && (
@@ -455,9 +518,7 @@ export function ExplorePage({ user }: { user: Me }) {
                 onOpen={(t) => {
                   openings.current += 1;
                   setFunctionError(undefined);
-                  const text = `select * from ${sqlTableName(
-                    fdw ? { ...t, schema: `${connection.name}__${t.schema}` } : t,
-                  )}`;
+                  const text = `select * from ${sqlTableName(t)}`;
                   history.keep(sql);
                   setSql(text);
                   // A table's rows are for reading, whatever the last result was switched to.
@@ -487,13 +548,15 @@ export function ExplorePage({ user }: { user: Me }) {
                     },
                   );
                 }}
-                onDescribe={setDescribed}
+                onDescribe={(table) => {
+                  setDescribed({ connectionId: connection.id, table });
+                }}
               />
             )}
-            {described && connection && (
+            {described && (
               <TableStructureDialog
-                connectionId={connection.id}
-                table={described}
+                connectionId={described.connectionId}
+                table={described.table}
                 onOpenChange={(open) => {
                   if (!open) setDescribed(undefined);
                 }}
@@ -536,8 +599,13 @@ export function ExplorePage({ user }: { user: Me }) {
                 value={sql}
                 onChange={setSql}
                 onRun={start}
-                tables={catalog.kind === "loaded" ? catalog.value.tables : undefined}
-                functions={catalog.kind === "loaded" ? catalog.value.functions : undefined}
+                tables={
+                  multi ? multiTables : catalog.kind === "loaded" ? catalog.value.tables : undefined
+                }
+                // The databases' own functions aren't there for a multi-database query.
+                functions={
+                  !multi && catalog.kind === "loaded" ? catalog.value.functions : undefined
+                }
                 placeholder="select * from …, or choose a table"
               />
               <div className="flex flex-wrap items-center gap-2">
@@ -546,9 +614,7 @@ export function ExplorePage({ user }: { user: Me }) {
                   icon={<PlayIcon />}
                   type="submit"
                   primary
-                  disabled={
-                    !connection || !sql.trim() || sql === functionSql || status === "running"
-                  }
+                  disabled={!on || !sql.trim() || sql === functionSql || status === "running"}
                 />
                 {/* Starts over: no SQL, no result and no saved query open, with what's running
                     dropped. */}
@@ -579,43 +645,28 @@ export function ExplorePage({ user }: { user: Me }) {
                   }}
                 />
                 {/* Over the saved query open, when `user` can change it; else as a new one. */}
-                {savedQuery?.canEdit ? (
+                {!multi && savedQuery?.canEdit ? (
                   <IconButton
                     label="Save"
                     icon={<SaveIcon />}
-                    disabled={
-                      fdw || !unsaved || !connection || !sql.trim() || saving.kind === "saving"
-                    }
+                    disabled={!unsaved || !connection || !sql.trim() || saving.kind === "saving"}
                     onClick={saveChanges}
                   />
                 ) : null}
-                <IconButton
-                  label={savedQuery ? "Save as…" : "Save…"}
-                  icon={savedQuery ? <CopyPlusIcon /> : <SaveIcon />}
-                  disabled={fdw || !connection || !sql.trim()}
-                  onClick={() => {
-                    setSaveDialog(true);
-                  }}
-                />
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 font-mono text-xs transition-colors hover:bg-muted">
-                      <input
-                        type="checkbox"
-                        checked={fdw}
-                        className="size-3.5 cursor-pointer accent-foreground"
-                        onChange={(event) => {
-                          setFdw(event.target.checked);
-                        }}
-                      />
-                      fdw
-                    </label>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-72">
-                    Run on every database at once, through postgres_fdw. Write each table as
-                    database__schema.table.
-                  </TooltipContent>
-                </Tooltip>
+                {multi ? (
+                  <span className="text-xs text-muted-foreground">
+                    Multi-database queries can't be saved yet.
+                  </span>
+                ) : (
+                  <IconButton
+                    label={savedQuery ? "Save as…" : "Save…"}
+                    icon={savedQuery ? <CopyPlusIcon /> : <SaveIcon />}
+                    disabled={!connection || !sql.trim()}
+                    onClick={() => {
+                      setSaveDialog(true);
+                    }}
+                  />
+                )}
                 {/* Keyed by what it says, so each change fades in; the hint as the page opens
                     fades in with the page. */}
                 <span
@@ -707,9 +758,24 @@ export function ExplorePage({ user }: { user: Me }) {
                 </p>
               )}
               {answer?.kind === "failed" && (
-                <p key={shown?.n} role="alert" className="animate-fade-in text-sm text-destructive">
-                  Couldn't run the query: {answer.message}
-                </p>
+                <div key={shown?.n} className="grid animate-fade-in gap-1">
+                  <p role="alert" className="text-sm text-destructive">
+                    Couldn't run the query: {answer.message}
+                  </p>
+                  {/* The mistake to expect just after switching from one database. */}
+                  {multi && /relation ".*" does not exist/.test(answer.message) && (
+                    <p className="text-sm text-muted-foreground">
+                      In a multi-database query, write each table as{" "}
+                      <code className="font-mono">database__schema.table</code>
+                      {multiExample && (
+                        <>
+                          , like <code className="font-mono">{multiExample}</code>
+                        </>
+                      )}
+                      .
+                    </p>
+                  )}
+                </div>
               )}
               {answer?.kind === "done" && (
                 <div key={shown?.n} className="grid min-w-0 animate-fade-in gap-3">

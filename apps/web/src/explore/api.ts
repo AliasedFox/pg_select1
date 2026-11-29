@@ -1,6 +1,8 @@
 import {
   type ExplorableConnection,
   explorableConnectionList,
+  type FdwOverview,
+  fdwOverview,
   functionDefinition,
   type QueryResult,
   queryResult,
@@ -78,6 +80,14 @@ export function runQuery(connectionId: string, sql: string, offset = 0): Promise
     sql,
     ...(offset > 0 && { offset }),
   });
+}
+
+/**
+ * Asks the API whether multi-database queries work, and if so, which databases they read, each
+ * with its tables, and which they leave out, with why.
+ */
+export function fetchFdwOverview(): Promise<FdwOverview> {
+  return callApi("GET", "/api/explore/fdw", fdwOverview);
 }
 
 /**

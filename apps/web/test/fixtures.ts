@@ -5,6 +5,7 @@ import {
   type Dashboard,
   type DashboardItemInput,
   type DashboardSummary,
+  type FdwOverview,
   updateDashboardRequest,
   createSavedQueryRequest,
   type SavedQuery,
@@ -137,6 +138,22 @@ export const catalog: TargetCatalog = {
           : [{ name: "id", type: "bigint" }],
   })),
   functions,
+};
+
+/**
+ * What `GET /api/explore/fdw` answers: shop, with {@link catalog}'s tables, read by multi-database
+ * queries, and billing left out, hidden.
+ */
+export const fdwOverview: Extract<FdwOverview, { available: true }> = {
+  available: true,
+  databases: [{ id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop", tables: catalog.tables }],
+  leftOut: [
+    {
+      id: "0199a1b2-0000-7000-8000-0000000000c1",
+      name: "billing",
+      reason: "It's hidden, and only visible databases are queried together.",
+    },
+  ],
 };
 
 /** What `GET /api/explore/connections/:id/function` answers for any function: order_total's. */
@@ -441,6 +458,7 @@ export const handlers = [
   http.get("/api/explore/connections/:id/catalog", () => HttpResponse.json(catalog)),
   http.get("/api/explore/connections/:id/structure", () => HttpResponse.json(customerStructure)),
   http.post("/api/explore/connections/:id/query", () => HttpResponse.json(queryRows)),
+  http.get("/api/explore/fdw", () => HttpResponse.json(fdwOverview)),
   http.post("/api/explore/fdw-query", () => HttpResponse.json(queryRows)),
   http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries })),
   http.get("/api/saved-queries/:id", ({ params }) => {

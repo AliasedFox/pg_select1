@@ -1,17 +1,29 @@
 import type { ExplorableConnection } from "@pg_select1/shared";
+import { DatabaseIcon, LayersIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { navigate } from "@/router";
 
-/** A select of the databases someone can explore, by name, answering the name picked. */
+/**
+ * What {@link DatabaseSelect} answers for Multi-database, which no connection's name can be: a
+ * name is lowercase letters, digits and `_`.
+ */
+export const MULTI_DATABASE = "*";
+
+/**
+ * A select of the databases someone can explore, by name, answering the name picked, with
+ * Multi-database first, answered as {@link MULTI_DATABASE}, to query every database at once. Each
+ * is in mono with an icon before it, as tables are listed beside it.
+ */
 export function DatabaseSelect({
   connections,
   value,
@@ -29,8 +41,14 @@ export function DatabaseSelect({
         <SelectValue placeholder="Choose a database" />
       </SelectTrigger>
       <SelectContent position="popper">
+        <SelectItem value={MULTI_DATABASE} className="font-mono">
+          <LayersIcon aria-hidden="true" />
+          multi-database
+        </SelectItem>
+        <SelectSeparator />
         {connections.map((c) => (
           <SelectItem key={c.id} value={c.name} className="font-mono">
+            <DatabaseIcon aria-hidden="true" />
             {c.name}
           </SelectItem>
         ))}

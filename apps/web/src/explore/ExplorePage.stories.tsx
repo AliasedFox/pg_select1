@@ -7,7 +7,15 @@ import { ResultNumber } from "@/components/ResultNumber";
 import { RowsGrid } from "@/components/RowsGrid";
 
 import preview from "../../.storybook/preview";
-import { admin, customerRows, customerStructure, savedQueries, viewer } from "../../test/fixtures";
+import {
+  admin,
+  catalog,
+  customerRows,
+  customerStructure,
+  fdwOverview,
+  savedQueries,
+  viewer,
+} from "../../test/fixtures";
 import { ExplorePage } from "./ExplorePage";
 import { HistoryDialog } from "./HistoryDialog";
 import { TableStructureDialog } from "./TableStructureDialog";
@@ -90,6 +98,43 @@ export const SavedQueryReadOnly = meta.story({
       ),
     );
     return withAddress({ connection: "shop", query: savedQueries[0]?.id ?? "" })();
+  },
+});
+
+// Shop and crm, queried together, with billing left out, as picking Multi-database shows them.
+export const MultiDatabase = meta.story({
+  beforeEach(context) {
+    context.msw.use(
+      http.get("/api/explore/fdw", () =>
+        HttpResponse.json({
+          ...fdwOverview,
+          databases: [
+            ...fdwOverview.databases,
+            {
+              id: "0199a1b2-0000-7000-8000-0000000000c3",
+              name: "crm",
+              tables: catalog.tables.filter((t) => t.schema === "public"),
+            },
+          ],
+        }),
+      ),
+    );
+    return withAddress({ multi: "" })();
+  },
+});
+
+// Where pg_select1's server has no postgres_fdw, as on Render's managed Postgres.
+export const MultiDatabaseOff = meta.story({
+  beforeEach(context) {
+    context.msw.use(
+      http.get("/api/explore/fdw", () =>
+        HttpResponse.json({
+          available: false,
+          reason: "postgres_fdw isn't installed in pg_select1_fdw",
+        }),
+      ),
+    );
+    return withAddress({ multi: "" })();
   },
 });
 

@@ -418,6 +418,24 @@ export const targetCatalog = z.object({
 export type TargetCatalog = z.infer<typeof targetCatalog>;
 
 /**
+ * What `GET /api/explore/fdw` answers: whether multi-database queries work on pg_select1's server,
+ * and if so, the databases they read, each with the tables they get, by their own schema names,
+ * and those the caller can explore that they leave out, each with why. With `available` false,
+ * `reason` says what's missing.
+ */
+export const fdwOverview = z.discriminatedUnion("available", [
+  z.object({
+    available: z.literal(true),
+    databases: z.array(explorableConnection.extend({ tables: z.array(catalogTable) })),
+    leftOut: z.array(explorableConnection.extend({ reason: z.string() })),
+  }),
+  z.object({ available: z.literal(false), reason: z.string() }),
+]);
+
+/** What {@link fdwOverview} parses. */
+export type FdwOverview = z.infer<typeof fdwOverview>;
+
+/**
  * What `GET /api/explore/connections/:id/rows` answers: a table's columns and its rows, each
  * value as Postgres prints it, or `null`. At most `rowCap` rows come back; `truncated` says
  * there are more.

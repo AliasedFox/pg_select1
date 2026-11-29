@@ -324,6 +324,12 @@ function decrypted(row: ConnectionRow): FdwTarget {
   }
 }
 
+/** Answers the ids of the visible connections. */
+export async function listVisibleConnectionIds(): Promise<Set<string>> {
+  const rows = await db.orm.public.Connection.select("id").where({ visible: true }).all();
+  return new Set(rows.map((row) => row.id));
+}
+
 /**
  * Answers the visible connections, each with its password decrypted and where pg_select1's
  * database server reaches it, for an fdw query. Hidden ones are left out, for admins too: every fdw

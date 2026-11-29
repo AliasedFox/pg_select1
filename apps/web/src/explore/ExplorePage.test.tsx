@@ -1235,25 +1235,134 @@ test("saves a new query shown as its result is, with the chart's kind", async ()
   expect(sent).toEqual({ type: "chart", kind: "line" });
 });
 
-test("with fdw checked, runs the query on every database at once", async () => {
-  const asked: unknown[] = [];
+// Shop and crm, read by multi-database queries, and billing left out.
+const twoDatabases = http.get("/api/explore/fdw", () =>
+  HttpResponse.json({
+    available: true,
+    databases: [
+      {
+        id: "0199a1b2-0000-7000-8000-0000000000c2",
+        name: "shop",
+        tables: [
+          { schema: "public", name: "orders", kind: "table", columns: [] },
+          { schema: "reporting", name: "open_orders", kind: "view", columns: [] },
+        ],
+      },
+      {
+        id: "0199a1b2-0000-7000-8000-0000000000c3",
+        name: "crm",
+        tables: [
+          {
+            schema: "public",
+            name: "customers",
+            kind: "table",
+            columns: [{ name: "email", type: "text" }],
+          },
+        ],
+      },
+    ],
+    leftOut: [
+      { id: "0199a1b2-0000-7000-8000-0000000000c1", name: "billing", reason: "It's hidden." },
+    ],
+  }),
+);
+
+test("Multi-database runs a table clicked on every database at once, by its prefixed name", async () => {
+  const asked: string[] = [];
   server.use(
+    twoDatabases,
     http.post("/api/explore/fdw-query", async ({ request }) => {
-      asked.push(await request.json());
+      asked.push(runQueryRequest.parse(await request.json()).sql);
       return HttpResponse.json(queryRows);
     }),
   );
   const user = userEvent.setup();
   renderApp("/explore?connection=shop");
 
-  await user.click(await screen.findByRole("checkbox", { name: "fdw" }));
-  const tables = await screen.findByRole("navigation", { name: "Tables" });
-  await user.click(within(tables).getByRole("button", { name: "open_orders" }));
+  await user.click(await screen.findByRole("combobox", { name: "Database" }));
+  await user.click(await screen.findByRole("option", { name: "multi-database" }));
+  expect(window.location.search).toBe("?multi");
+  await user.click(await screen.findByRole("button", { name: "crm", expanded: false }));
+  const crm = screen.getByRole("navigation", { name: "Tables of crm" });
+  await user.click(within(crm).getByRole("button", { name: "customers" }));
 
   expect(await screen.findByRole("table", { name: "Result" })).toBeDefined();
-  expect(asked.map((body) => runQueryRequest.parse(body).sql)).toEqual([
-    'select * from "shop__reporting"."open_orders"',
-  ]);
+  expect(asked).toEqual(['select * from "crm__public"."customers"']);
   // Not saved yet: a saved query runs on one database.
-  expect(screen.getByRole("button", { name: "Save…" })).toHaveProperty("disabled", true);
+  expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
+  expect(screen.getByText("Multi-database queries can't be saved yet.")).toBeDefined();
+});
+
+test("Multi-database lists each database's tables under its name, collapsed, and those left out", async () => {
+  server.use(twoDatabases);
+  const user = userEvent.setup();
+  renderApp("/explore?multi");
+
+  const shopName = await screen.findByRole("button", { name: "shop", expanded: false });
+  expect(screen.getByRole("button", { name: "crm", expanded: false })).toBeDefined();
+  expect(screen.queryByRole("navigation", { name: /^Tables of/ })).toBeNull();
+
+  await user.click(shopName);
+  const shopTables = screen.getByRole("navigation", { name: "Tables of shop" });
+  await user.click(within(shopTables).getByRole("button", { name: "Copy open_orders" }));
+  expect(await navigator.clipboard.readText()).toBe('"shop__reporting"."open_orders"');
+  expect(screen.queryByRole("navigation", { name: "Tables of crm" })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "shop", expanded: true }));
+  expect(screen.queryByRole("navigation", { name: "Tables of shop" })).toBeNull();
+
+  const leftOut = screen.getByRole("region", { name: "Not included" });
+  expect(leftOut.textContent).toContain("billing: It's hidden.");
+});
+
+test("Multi-database completes every database's tables by their prefixed names", async () => {
+  server.use(twoDatabases);
+  const user = userEvent.setup();
+  renderApp("/explore?multi");
+  await screen.findByRole("button", { name: "crm" });
+
+  await user.type(screen.getByRole("textbox", { name: "SQL" }), "select * from crm__");
+
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const list = await screen.findByRole("listbox");
+  const labels = within(list)
+    .getAllByRole("option")
+    .map((o) => o.querySelector(".cm-completionLabel")?.textContent);
+  expect(labels).toContain("crm__public");
+});
+
+test("Multi-database says how to write a table that doesn't exist", async () => {
+  server.use(
+    twoDatabases,
+    http.post("/api/explore/fdw-query", () =>
+      HttpResponse.json({ error: 'relation "customers" does not exist' }, { status: 502 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp("/explore?multi");
+  await screen.findByRole("button", { name: "crm" });
+
+  await user.type(screen.getByRole("textbox", { name: "SQL" }), "select * from customers");
+  await user.click(screen.getByRole("button", { name: "Run" }));
+
+  expect(await screen.findByText(/In a multi-database query, write each table as/)).toBeDefined();
+  expect(screen.getByText('"shop__public"."orders"')).toBeDefined();
+});
+
+test("Multi-database says why it's off when postgres_fdw isn't there", async () => {
+  server.use(
+    http.get("/api/explore/fdw", () =>
+      HttpResponse.json({
+        available: false,
+        reason: "postgres_fdw isn't installed in pg_select1_fdw",
+      }),
+    ),
+  );
+  renderApp("/explore?multi");
+
+  expect(
+    await screen.findByText(
+      "Multi-database queries are off: postgres_fdw isn't installed in pg_select1_fdw",
+    ),
+  ).toBeDefined();
 });
