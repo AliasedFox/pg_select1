@@ -29,15 +29,16 @@ import { describeError } from "@/lib/api";
 
 import { createSavedQuery, deleteSavedQuery, placeFor, updateSavedQuery } from "./api";
 
-/** Says who sees a saved query: a yellow dot for one shared with everyone. */
+/** Says who sees a saved query, as the same badge either way: a yellow dot for one shared with everyone, a grey one for one's own. */
 export function ScopeBadge({ scope }: { scope: QueryScope }) {
-  return scope === "global" ? (
+  return (
     <Badge variant="outline">
-      <span className="size-1.5 rounded-full bg-highlight" aria-hidden />
-      global
+      <span
+        className={`size-1.5 rounded-full ${scope === "global" ? "bg-highlight" : "bg-muted-foreground"}`}
+        aria-hidden
+      />
+      {scope}
     </Badge>
-  ) : (
-    <Badge variant="secondary">personal</Badge>
   );
 }
 
