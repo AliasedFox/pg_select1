@@ -63,13 +63,13 @@ The first fdw query that uses a connection builds its objects in `pg_select1_fdw
 | Schemas        | `<connection>__<schema>` for each schema in its catalog, `public` included.                                                                                                                                                                                                                                                                                |
 | Foreign tables | One for each table, view, materialized view and partitioned table in its catalog, but not its own foreign tables, which would take a second hop. A column of a type `pg_select1_fdw` doesn't have, like the target's own enum, is `fdw_text`, a domain over `text`: it reads as text, and filters on it run in `pg_select1_fdw` rather than on the target. |
 
-Renaming or deleting a connection drops them.
+Changing, renaming or deleting a connection drops them, after any build of them under way: a build and a drop of one connection take the same lock. Each fdw query also first drops whatever `pg_select1_fdw` has for a name that's no longer a visible connection, as a build that committed just after its connection was deleted would leave.
 
 `fdw_builds`, in pg_select1's own database (the `FdwBuild` model), has a row for each build and drop: the connection, the catalog's hash, when its settings last changed, how many tables it got and when. A connection's latest row decides whether it needs building: it doesn't when that row is a build from the same hash and settings and its server is in `pg_select1_fdw`. The row is written after the build commits, since the two are in different databases, so a build whose row didn't make it is done again by the next query. Rows are kept 90 days. With every lasting thing in pg_select1's database, `pg_select1_fdw` holds only what can be rebuilt, and can be dropped at any time. A connection without a password is left out, since postgres_fdw only connects with one, and so is one whose database can't be read.
 
 ### Running
 
-As `select1_query`, in a `READ ONLY` transaction with a 30-second `statement_timeout`, one statement, through a cursor up to the row cap, as on one connection. `select1_query` reads every connection the person can explore: all of them for an admin, the visible ones for anyone else.
+As `select1_query`, in a `READ ONLY` transaction with a 30-second `statement_timeout`, one statement, through a cursor up to the row cap, as on one connection. It reads every visible connection, and only those, for admins too: every fdw query runs as the one `select1_query` role, so what one person's query could read, anyone's could. Any fdw user can also see the visible connections' hosts, ports and database names in `pg_foreign_server`, which Postgres lets every role read; never their passwords.
 
 ### Requirements
 

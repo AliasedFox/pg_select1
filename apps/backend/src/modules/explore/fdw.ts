@@ -3,14 +3,22 @@ import { DatabaseError } from "pg";
 
 import type { SessionUser } from "../../auth";
 import { HttpError } from "../../endpoint";
-import { checkFdw, ensureForeignTables, FDW_STATEMENT_TIMEOUT_MS, withQueryRole } from "../../fdw";
-import { listExplorableTargets } from "../connection/service";
+import {
+  checkFdw,
+  dropForeignTablesExcept,
+  ensureForeignTables,
+  FDW_STATEMENT_TIMEOUT_MS,
+  withQueryRole,
+} from "../../fdw";
+import { listVisibleTargets } from "../connection/service";
 import { catalogFor } from "./catalog";
 import { asHttpError, readPage } from "./service";
 
 /**
- * Runs one SQL statement on every connection `user` can explore at once, through postgres_fdw, and
- * answers as a query on one connection does. Each connection's tables are
+ * Runs one SQL statement on every visible connection at once, through postgres_fdw, for `user`, and
+ * answers as a query on one connection does. Hidden connections are left out, for admins too,
+ * since every fdw query runs as one role, and anything the fdw database has for a connection that
+ * isn't visible, or no longer exists, is dropped first. Each connection's tables are
  * `<connection>__<schema>.<table>`, built in the fdw database from its catalog the first time and
  * again once its tables, by the catalog's hash, or its settings change. Connections without a
  * password, which postgres_fdw needs, and those that can't be read are left out, so their tables
@@ -28,7 +36,9 @@ export async function runFdwQuery(
   const status = await checkFdw();
   if (!status.ok) throw new HttpError(409, `fdw queries are off: ${status.error}`);
 
-  for (const connection of await listExplorableTargets(user)) {
+  const connections = await listVisibleTargets();
+  await dropForeignTablesExcept(connections.map((c) => c.name));
+  for (const connection of connections) {
     const { password } = connection.target;
     if (password === undefined) continue;
     try {

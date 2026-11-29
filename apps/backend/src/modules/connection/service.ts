@@ -325,14 +325,17 @@ function decrypted(row: ConnectionRow): FdwTarget {
 }
 
 /**
- * Answers the connections someone can explore (every one for an admin, the visible ones for anyone
- * else), each with its password decrypted and where pg_select1's database server reaches it, for
- * an fdw query. Those whose password can't be decrypted are left out.
+ * Answers the visible connections, each with its password decrypted and where pg_select1's
+ * database server reaches it, for an fdw query. Hidden ones are left out, for admins too: every fdw
+ * query runs as the one `select1_query` role, so what one person's query can read, anyone's can.
+ * Those whose password can't be decrypted are left out too.
  */
-export async function listExplorableTargets(user: SessionUser): Promise<FdwTarget[]> {
-  const query = db.orm.public.Connection.select(...connectionFields);
-  const rows = await (user.role === "admin" ? query : query.where({ visible: true })).all();
-  return decryptable(rows);
+export async function listVisibleTargets(): Promise<FdwTarget[]> {
+  return decryptable(
+    await db.orm.public.Connection.select(...connectionFields)
+      .where({ visible: true })
+      .all(),
+  );
 }
 
 // The rows' targets, without those whose password can't be decrypted.

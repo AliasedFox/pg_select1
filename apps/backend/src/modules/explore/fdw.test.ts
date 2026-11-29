@@ -166,16 +166,37 @@ test("can't read the passwords in the user mappings, or write", async () => {
   expect(error).toContain("read-only transaction");
 });
 
-test("leaves out connections someone can't explore", async () => {
+test("leaves out hidden connections, even after an admin's fdw query", async () => {
   const hidden = await addConnection("crm", { visible: false });
   const viewer = await signedInAs("viewer");
+  const sql = `SELECT * FROM ${hidden.name}__public.customers`;
 
-  const { status, error } = await failure(
-    `SELECT * FROM ${hidden.name}__public.customers`,
-    viewer.cookie,
-  );
+  // An admin's query first, which once built every connection the admin can explore.
+  expect((await failure(sql)).error).toContain("does not exist");
+  const { status, error } = await failure(sql, viewer.cookie);
   expect(status).toBe(502);
   expect(error).toContain("does not exist");
+});
+
+test("drops what the fdw database has for a connection that's gone", async () => {
+  // As a build that commits after its connection is deleted would leave it.
+  const fdwDatabase = new URL(process.env.DATABASE_URL ?? "");
+  fdwDatabase.pathname = "/pg_select1_fdw";
+  async function inFdw(sql: string): Promise<number> {
+    const client = new Client({ connectionString: fdwDatabase.toString() });
+    await client.connect();
+    const { rowCount } = await client.query(sql);
+    await client.end();
+    return rowCount ?? 0;
+  }
+  await inFdw(`CREATE SERVER gone FOREIGN DATA WRAPPER postgres_fdw;
+    CREATE USER MAPPING FOR select1_query SERVER gone OPTIONS (user 'x', password 'secret');
+    CREATE SCHEMA gone__public`);
+
+  await rows("SELECT 1");
+
+  expect(await inFdw("SELECT FROM pg_foreign_server WHERE srvname = 'gone'")).toBe(0);
+  expect(await inFdw("SELECT FROM pg_namespace WHERE nspname = 'gone__public'")).toBe(0);
 });
 
 test("drops a connection's foreign tables when it's renamed", async () => {

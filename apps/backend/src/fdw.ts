@@ -169,6 +169,12 @@ export async function checkFdw(): Promise<FdwStatus> {
   return answer;
 }
 
+// Waits for, then holds until the transaction ends, the one lock on a connection's objects in the
+// fdw database, so a build and a drop of them never overlap, also across processes.
+async function lockConnection(client: PoolClient, name: string): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`fdw ${name}`]);
+}
+
 // Drops a connection's foreign server, with its user mapping and foreign tables, and its schemas,
 // answering whether it had a server to drop.
 async function dropServer(client: PoolClient, name: string): Promise<boolean> {
@@ -201,8 +207,7 @@ export async function ensureForeignTables(
   hash: string,
 ): Promise<void> {
   const built = await inTransaction(async (client) => {
-    // One build of a connection at a time, also across processes.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`fdw ${target.name}`]);
+    await lockConnection(client, target.name);
     const latest = await db.orm.public.FdwBuild.select(
       "action",
       "connectionId",
@@ -299,7 +304,11 @@ export async function ensureForeignTables(
  */
 export async function dropForeignTables(name: string, connectionId?: string): Promise<void> {
   if (!(await checkFdw()).ok) return;
-  const dropped = await inTransaction((client) => dropServer(client, name));
+  // After a build of them that's under way, which would otherwise commit them after this.
+  const dropped = await inTransaction(async (client) => {
+    await lockConnection(client, name);
+    return dropServer(client, name);
+  });
   if (dropped) {
     await db.orm.public.FdwBuild.create({
       action: "drop",
@@ -307,6 +316,23 @@ export async function dropForeignTables(name: string, connectionId?: string): Pr
       connectionName: name,
     });
   }
+}
+
+/**
+ * Drops the foreign tables, with their user mapping and its password, of every foreign server
+ * the fdw database has but `keep` doesn't name, as left by a connection deleted, renamed or hidden
+ * while it was being built, or by a drop that failed.
+ *
+ * @throws as `pg` does when listing or dropping fails.
+ */
+export async function dropForeignTablesExcept(keep: readonly string[]): Promise<void> {
+  const { rows } = await withClient(owner(), (client) =>
+    client.query<{ name: string }>(
+      "SELECT srvname AS name FROM pg_catalog.pg_foreign_server WHERE srvname <> ALL($1::text[])",
+      [[...keep]],
+    ),
+  );
+  for (const { name } of rows) await dropForeignTables(name);
 }
 
 /**
