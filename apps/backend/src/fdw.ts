@@ -90,6 +90,10 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// What whatever makes pg_select1's database makes beside it, as `compose.yaml` does, when it
+// isn't there.
+const MISSING = `${FDW_DATABASE} isn't set up: create it beside pg_select1's database, owned by its role, with CREATE EXTENSION postgres_fdw in it`;
+
 // Each step of setting up the fdw database, saying what's missing when one fails.
 async function check(): Promise<FdwStatus> {
   const main = new Client({ connectionString: readEnv().DATABASE_URL });
@@ -98,16 +102,7 @@ async function check(): Promise<FdwStatus> {
     const exists = await main.query("SELECT FROM pg_catalog.pg_database WHERE datname = $1", [
       FDW_DATABASE,
     ]);
-    if (exists.rowCount === 0) {
-      try {
-        await main.query(`CREATE DATABASE ${q(FDW_DATABASE)}`);
-      } catch (error) {
-        return {
-          ok: false,
-          error: `pg_select1 can't create the ${FDW_DATABASE} database (${messageOf(error)}): create it as a superuser, owned by pg_select1's role`,
-        };
-      }
-    }
+    if (exists.rowCount === 0) return { ok: false, error: MISSING };
     // Set on every start, so it follows PG_SELECT1_SECRET_KEY. Only a superuser may name
     // SUPERUSER and the like in ALTER ROLE, and a new role has none of them.
     const role = await main.query("SELECT FROM pg_catalog.pg_roles WHERE rolname = $1", [
@@ -128,21 +123,19 @@ async function check(): Promise<FdwStatus> {
     await main.end();
   }
 
-  try {
-    await withClient(owner(), async (client) => {
-      await client.query("CREATE EXTENSION IF NOT EXISTS postgres_fdw");
-      const domain = await client.query<{ found: boolean }>(
-        "SELECT to_regtype($1) IS NOT NULL AS found",
-        [STAND_IN],
-      );
-      if (!domain.rows[0]?.found) await client.query(`CREATE DOMAIN ${STAND_IN} AS text`);
-    });
-  } catch (error) {
-    return {
-      ok: false,
-      error: `postgres_fdw can't be set up in ${FDW_DATABASE} (${messageOf(error)}): run CREATE EXTENSION postgres_fdw there as a superuser`,
-    };
-  }
+  const extension = await withClient(owner(), async (client) => {
+    const installed = await client.query(
+      "SELECT FROM pg_catalog.pg_extension WHERE extname = 'postgres_fdw'",
+    );
+    if (installed.rowCount === 0) return false;
+    const domain = await client.query<{ found: boolean }>(
+      "SELECT to_regtype($1) IS NOT NULL AS found",
+      [STAND_IN],
+    );
+    if (!domain.rows[0]?.found) await client.query(`CREATE DOMAIN ${STAND_IN} AS text`);
+    return true;
+  });
+  if (!extension) return { ok: false, error: MISSING };
 
   try {
     await withClient(queryRole(), (client) => client.query("SELECT 1"));
@@ -160,9 +153,9 @@ async function check(): Promise<FdwStatus> {
 let status: { answer: Promise<FdwStatus>; at: number } | undefined;
 
 /**
- * Answers whether fdw queries work, setting them up the first time it's asked: it creates the
- * `pg_select1_fdw` database, the `select1_query` role and postgres_fdw in that database when
- * they're missing, and logs in as `select1_query`. A failed check is done again when asked a
+ * Answers whether fdw queries work, setting them up the first time it's asked: it checks that the
+ * `pg_select1_fdw` database and postgres_fdw in it are there, which whatever makes pg_select1's
+ * database makes too, creates the `select1_query` role or sets its password, and logs in as it. A failed check is done again when asked a
  * minute or more later. Never throws: what went wrong is the answer.
  */
 export async function checkFdw(): Promise<FdwStatus> {

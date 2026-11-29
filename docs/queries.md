@@ -42,15 +42,15 @@ postgres_fdw sends each part of a query to the database it's about, gets the row
 
 ### Setting up
 
-`pg_select1_fdw`, with postgres_fdw in it, is made beside pg_select1's own database by whatever makes that one: the local stack's `compose.yaml` makes both when its volume is empty, and a Render blueprint or Terraform would make both too. Then pg_select1's role needs neither `CREATEDB` nor a superuser.
+`pg_select1_fdw` is a prerequisite, like pg_select1's own database: whatever makes that one makes it beside it, owned by pg_select1's role, with postgres_fdw installed in it. The local stack's `compose.yaml` makes both when its volume is empty, and a Render blueprint or Terraform would make both too. So pg_select1's role needs neither `CREATEDB` nor a superuser.
 
-At start-up the API, as `select1`, does what's still missing:
+At start-up the API, as `select1`:
 
-1. creates the `pg_select1_fdw` database if it isn't there, which takes `CREATEDB`;
+1. checks that `pg_select1_fdw` and postgres_fdw in it are there;
 2. creates the `select1_query` role, or sets its password, derived from `PG_SELECT1_SECRET_KEY`, which takes `CREATEROLE`;
-3. creates postgres_fdw in `pg_select1_fdw` if it isn't there, which takes a superuser, since it isn't a trusted extension, and the `fdw_text` stand-in type.
+3. creates the `fdw_text` stand-in type in `pg_select1_fdw` if it isn't there.
 
-If a step fails, fdw queries are off, the log says what's missing, and an fdw query answers it. A failed setup is tried again a minute later.
+If a step fails, fdw queries are off, the log says what's missing, and an fdw query answers it. A failed setup is tried again a minute later, so making what was missing needs no restart.
 
 ### Each connection
 
