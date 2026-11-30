@@ -1,6 +1,7 @@
 import { type Me, MIN_PASSWORD_LENGTH } from "@pg_select1/shared";
 import { type SubmitEvent, useState } from "react";
 
+import { IllustratedPage } from "@/components/illustrations/Illustration";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -30,14 +31,14 @@ function FormDone({ message }: { message: string | null }) {
  */
 export function ProfilePage({ user }: { user: Me }) {
   return (
-    <div className="grid max-w-xl gap-6">
+    <IllustratedPage>
       <div>
         <h1 className="text-lg font-semibold">Your profile</h1>
         <p className="text-sm text-muted-foreground">How you sign in, and the name others see.</p>
       </div>
       <DetailsCard user={user} />
       <PasswordCard />
-    </div>
+    </IllustratedPage>
   );
 }
 
