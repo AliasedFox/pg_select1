@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { IllustratedPage } from "@/components/illustrations/Illustration";
 import { Button } from "@/components/ui/button";
 
 import { ALIASEDFOX_URL, REPO_URL, type Resource, SUPPORT_EMAIL } from "./resources";
@@ -35,13 +36,13 @@ function ResourceLayout({
   children?: ReactNode;
 }) {
   return (
-    <div className="grid max-w-xl gap-6">
+    <IllustratedPage>
       <div>
         <h1 className="text-lg font-semibold">{title}</h1>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {children}
-    </div>
+    </IllustratedPage>
   );
 }
 

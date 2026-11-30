@@ -6,6 +6,7 @@ import {
 } from "@pg_select1/shared";
 import { type ReactNode, type SubmitEvent, useEffect, useState } from "react";
 
+import { IllustratedPage } from "@/components/illustrations/Illustration";
 import { Loading } from "@/components/Loading";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,13 +89,13 @@ export function SettingsPage() {
 /** The Settings page's title over its settings, one card under another. */
 export function SettingsLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="grid max-w-xl gap-6">
+    <IllustratedPage>
       <div>
         <h1 className="text-lg font-semibold">Settings</h1>
         <p className="text-sm text-muted-foreground">How pg_select1 runs, for everyone.</p>
       </div>
       {children}
-    </div>
+    </IllustratedPage>
   );
 }
 
