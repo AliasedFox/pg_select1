@@ -7,7 +7,10 @@ const meta = preview.meta({
   component: ResourcePage,
 });
 
+export const Faq = meta.story({ args: { resource: findResource("/faq")! } });
+
+export const Support = meta.story({ args: { resource: findResource("/support")! } });
+
 export const Careers = meta.story({ args: { resource: findResource("/careers")! } });
 
-// A page that isn't written yet: only its title and what it'll hold.
-export const NotWrittenYet = meta.story({ args: { resource: findResource("/about")! } });
+export const About = meta.story({ args: { resource: findResource("/about")! } });

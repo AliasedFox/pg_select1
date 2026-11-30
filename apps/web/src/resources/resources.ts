@@ -12,6 +12,9 @@ export const REPO_URL = "https://github.com/AliasedFox/pg_select1";
 /** AliasedFox, the company that makes pg_select1, whose site lists its open roles. */
 export const ALIASEDFOX_URL = "https://aliasedfox.com";
 
+/** Where people write for help with pg_select1 that isn't a bug or an idea for GitHub. */
+export const SUPPORT_EMAIL = "select1@aliasedfox.com";
+
 /** A page about pg_select1 rather than of the app, which anyone can open, signed in or not. */
 export interface Resource {
   path: string;
