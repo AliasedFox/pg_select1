@@ -1,5 +1,5 @@
 import type { DashboardSummary, Me, QueryScope } from "@pg_select1/shared";
-import { FolderPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
+import { FolderPlusIcon, LayoutDashboardIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
@@ -105,24 +105,31 @@ function DashboardsTable({
               className={cn(entry.fresh && "animate-fade-in")}
             >
               <TableCell className="break-words whitespace-normal">
-                <div style={indentOf(entry.depth)}>
-                  <a
-                    href={dashboardPath(dashboard.id)}
-                    // So dragging it drags its row into a folder.
-                    draggable={false}
-                    className="font-medium underline-offset-4 hover:underline"
-                    onClick={(event: MouseEvent) => {
-                      event.preventDefault();
-                      navigate(dashboardPath(dashboard.id));
-                    }}
-                  >
-                    {dashboard.name}
-                  </a>
-                  {dashboard.description && (
-                    <p className="line-clamp-2 text-xs text-muted-foreground">
-                      {dashboard.description}
-                    </p>
-                  )}
+                <div style={indentOf(entry.depth)} className="flex items-start gap-1.5">
+                  {/* Past where a folder's chevron is, so it lines up with folders' icons. */}
+                  <LayoutDashboardIcon
+                    aria-hidden
+                    className="mt-0.5 ml-5.5 size-4 shrink-0 text-muted-foreground"
+                  />
+                  <div className="min-w-0">
+                    <a
+                      href={dashboardPath(dashboard.id)}
+                      // So dragging it drags its row into a folder.
+                      draggable={false}
+                      className="font-medium underline-offset-4 hover:underline"
+                      onClick={(event: MouseEvent) => {
+                        event.preventDefault();
+                        navigate(dashboardPath(dashboard.id));
+                      }}
+                    >
+                      {dashboard.name}
+                    </a>
+                    {dashboard.description && (
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        {dashboard.description}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </TableCell>
               <TableCell className="text-muted-foreground tabular-nums">
