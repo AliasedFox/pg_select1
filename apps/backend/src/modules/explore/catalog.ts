@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 
-import type {
-  CatalogTable,
-  ResultColumn,
-  TargetCatalog,
-  TargetFunction,
-  TargetTableList,
+import {
+  type CatalogTable,
+  type ResultColumn,
+  TABLE_PAGE_SIZE,
+  type TargetCatalog,
+  type TargetFunction,
+  type TargetSchemaList,
+  type TargetTableList,
+  type TargetTablePage,
 } from "@pg_select1/shared";
 
 import type { SessionUser } from "../../auth";
@@ -14,7 +17,7 @@ import { cronEvery, scheduleJob } from "../../jobs";
 import type { PooledTarget } from "../../targets";
 import { explorableTarget, listTargets } from "../connection/service";
 import { readSettings } from "../settings/service";
-import { readOnly, readTableList, readTarget, relkinds } from "./service";
+import { asHttpError, readOnly, readTableList, readTarget, relkinds } from "./service";
 
 /**
  * A connection's tables with their columns, and its functions, as last read from its database,
@@ -139,6 +142,66 @@ export async function catalogFor(connection: PooledTarget): Promise<Catalog> {
   const catalog = await readCatalog(connection);
   catalogs.set(connection.id, catalog);
   return catalog;
+}
+
+// A connection's catalog, as `catalogFor` answers it, for `user`, saying what went wrong in words.
+async function catalogForUser(connectionId: string, user: SessionUser): Promise<Catalog> {
+  const connection = await explorableTarget(connectionId, user);
+  try {
+    return await catalogFor(connection);
+  } catch (error) {
+    throw asHttpError(error, user);
+  }
+}
+
+/**
+ * Answers the schemas of a connection's catalog, by name, each with how many of its tables,
+ * views and the like are in it: a short answer however many tables there are. It's read from
+ * the catalog in memory, as {@link catalogFor} answers it, so a schema with no tables isn't
+ * there, and one made since the job last read the database isn't either.
+ *
+ * @throws {HttpError} a 404 when `user` can't explore the connection, and, when the catalog has to
+ *   be read now, as {@link readTarget}.
+ */
+export async function listSchemas(
+  connectionId: string,
+  user: SessionUser,
+): Promise<TargetSchemaList> {
+  const { tables } = await catalogForUser(connectionId, user);
+  // Its tables come by schema, so a schema's count follows the last one's.
+  const schemas: TargetSchemaList["schemas"] = [];
+  for (const { schema } of tables) {
+    const last = schemas.at(-1);
+    if (last?.name === schema) last.tables += 1;
+    else schemas.push({ name: schema, tables: 1 });
+  }
+  return { schemas };
+}
+
+/**
+ * Answers a page of the tables, views and the like in a connection's catalog, by schema then
+ * name: those from position `from` to before `to`, counting from 0, of the ones whose name holds
+ * `search`, ignoring case, or of all of them without it. The search is a plain substring, with no
+ * wildcards: `bill` finds `accounting_billing`. A page is at most {@link TABLE_PAGE_SIZE} tables,
+ * whatever `to` says. It's read from the catalog in memory, as {@link catalogFor} answers it, so
+ * it doesn't ask the database each time, and a table made since the job last read it isn't there.
+ *
+ * @throws {HttpError} a 404 when `user` can't explore the connection, and, when the catalog has to
+ *   be read now, as {@link readTarget}.
+ */
+export async function findTables(
+  connectionId: string,
+  user: SessionUser,
+  { search, from = 0, to }: { search?: string; from?: number; to?: number } = {},
+): Promise<TargetTablePage> {
+  const { tables } = await catalogForUser(connectionId, user);
+  const needle = search?.trim().toLowerCase();
+  const matching = needle ? tables.filter((t) => t.name.toLowerCase().includes(needle)) : tables;
+  const end = Math.min(to ?? from + TABLE_PAGE_SIZE, from + TABLE_PAGE_SIZE);
+  const page = matching
+    .slice(from, Math.max(end, from))
+    .map(({ schema, name, kind }) => ({ schema, name, kind }));
+  return { tables: page, total: matching.length, fetched: page.length };
 }
 
 const REFRESH_JOB = "explore-refresh-catalogs";

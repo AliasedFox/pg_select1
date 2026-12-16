@@ -325,6 +325,34 @@ export const targetTableList = z.object({
 /** What {@link targetTableList} parses: a connection's tables and functions. */
 export type TargetTableList = z.infer<typeof targetTableList>;
 
+/** The most tables one page of a connection's tables has. */
+export const TABLE_PAGE_SIZE = 200;
+
+/**
+ * A page of a connection's tables, views and the like, as {@link targetTableList} lists them, by
+ * schema then name: `total` is how many there are, or match the search, and `fetched` how many
+ * are on this page, at most {@link TABLE_PAGE_SIZE}.
+ */
+export const targetTablePage = z.object({
+  tables: z.array(targetTable),
+  total: z.number().int(),
+  fetched: z.number().int(),
+});
+
+/** What {@link targetTablePage} parses: a page of a connection's tables. */
+export type TargetTablePage = z.infer<typeof targetTablePage>;
+
+/**
+ * The schemas in a connection's database that have tables, outside Postgres's own, by name, each
+ * with how many of the tables, views and the like {@link targetTableList} lists are in it.
+ */
+export const targetSchemaList = z.object({
+  schemas: z.array(z.object({ name: z.string(), tables: z.number().int() })),
+});
+
+/** What {@link targetSchemaList} parses: a connection's schemas. */
+export type TargetSchemaList = z.infer<typeof targetSchemaList>;
+
 /**
  * What `GET /api/explore/connections/:id/function` answers: a function's definition, as the
  * `CREATE OR REPLACE FUNCTION` statement `pg_get_functiondef` writes.

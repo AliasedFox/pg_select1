@@ -4,6 +4,7 @@ import type {
   ExplorableConnection,
   QueryDisplay,
   QueryDisplayType,
+  QueryResult,
   QueryScope,
   SavedQuery,
   updateSavedQueryRequest,
@@ -15,6 +16,8 @@ import type { SessionUser } from "../../auth";
 import { db } from "../../db";
 import { HttpError } from "../../endpoint";
 import { findExplorableConnection } from "../connection/service";
+import { runFdwQuery } from "../explore/fdw";
+import { runQuery } from "../explore/service";
 
 const savedQueryFields = [
   "id",
@@ -171,6 +174,27 @@ export async function findVisibleSavedQueries(
  */
 export async function getSavedQuery(id: string, user: SessionUser): Promise<SavedQuery> {
   return answer(id, user);
+}
+
+/**
+ * Runs a saved query `user` sees where it's saved to run, on its connection or, with fdw, on
+ * every connection at once, and answers a page of its rows as {@link runQuery} does, so a query
+ * can be checked as it's saved, before it's on a dashboard.
+ *
+ * @throws {HttpError} a 404 when there's no such query, or it's someone else's personal one, a
+ *   400 when its connection is gone or hidden from `user`, and as {@link runQuery} and
+ *   {@link runFdwQuery} do.
+ */
+export async function runSavedQuery(
+  id: string,
+  user: SessionUser,
+  offset = 0,
+): Promise<QueryResult> {
+  const row = await findVisible(id, user);
+  if (row.fdw) return runFdwQuery(row.sql, user, offset);
+  const connection = connectionOf(row, user);
+  if (!connection) throw new HttpError(400, "This query has no database you can explore");
+  return runQuery(connection.id, row.sql, user, offset);
 }
 
 /**
