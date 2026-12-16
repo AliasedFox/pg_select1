@@ -7,7 +7,7 @@ import {
   updateFolderRequest,
   updateSavedQueryRequest,
 } from "@pg_select1/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -269,6 +269,209 @@ test("moves a folder, but not into itself or a folder inside it", async () => {
     ]);
   });
   expect(sent).toEqual({ parentId: null });
+});
+
+// Drags the row `from` is in over `to`, and drops it there if it may go there, as a browser does:
+// whether it may is whether the drag over it was let through.
+function drag(from: HTMLElement, to: HTMLElement): boolean {
+  const row = from.closest("tr");
+  if (!row) throw new Error("It isn't in a row");
+  const dataTransfer = new DataTransfer();
+  fireEvent.dragStart(row, { dataTransfer });
+  const allowed = !fireEvent.dragOver(to, { dataTransfer });
+  if (allowed) fireEvent.drop(to, { dataTransfer });
+  fireEvent.dragEnd(row, { dataTransfer });
+  return allowed;
+}
+
+// A region's header row, which takes what's dropped on it to the top.
+function headerOf(region: HTMLElement) {
+  const [header] = within(region).getAllByRole("row");
+  if (!header) throw new Error("It has no rows");
+  return header;
+}
+
+test("drags a query into a folder of its scope, which opens to show it", async () => {
+  let sent: unknown;
+  server.use(
+    http.patch("/api/saved-queries/:id", async ({ request }) => {
+      sent = updateSavedQueryRequest.parse(await request.json());
+      return HttpResponse.json({ ...open, folderId: scratch.id });
+    }),
+  );
+  renderApp("/queries");
+  const query = await screen.findByRole("link", { name: "Open orders" });
+
+  // Not into a global folder, since it's personal, nor to the top it's already at.
+  expect(drag(query, screen.getByRole("button", { name: /^Finance/ }))).toBe(false);
+  expect(drag(query, headerOf(screen.getByRole("region", { name: "Personal" })))).toBe(false);
+  expect(drag(query, screen.getByRole("button", { name: /^Scratch/ }))).toBe(true);
+
+  await waitFor(() => {
+    expect(rowsOf(screen.getByRole("region", { name: "Personal" }))).toEqual([
+      "Scratch/",
+      "Open orders",
+    ]);
+  });
+  expect(screen.getByRole("button", { name: /^Scratch/ }).getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(sent).toEqual({ folderId: scratch.id });
+});
+
+test("drags a query onto another, into the folder that one's in", async () => {
+  withUnpaidInFinance();
+  const sent: unknown[] = [];
+  server.use(
+    http.patch("/api/saved-queries/:id", async ({ params, request }) => {
+      const changes = updateSavedQueryRequest.parse(await request.json());
+      sent.push(changes);
+      const query = [daily, unpaid].find((q) => q?.id === params.id);
+      return HttpResponse.json({ ...query, ...changes });
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/queries");
+  await user.click(await screen.findByRole("button", { name: /^Finance/ }));
+  const global = screen.getByRole("region", { name: "Global" });
+
+  // Unpaid invoices is in Finance, so it goes to the top beside Daily signups.
+  expect(
+    drag(
+      screen.getByRole("link", { name: "Unpaid invoices" }),
+      screen.getByRole("link", { name: "Daily signups" }),
+    ),
+  ).toBe(true);
+  await waitFor(() => {
+    expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Daily signups", "Unpaid invoices"]);
+  });
+
+  // Daily signups is at the top already, so beside Unpaid invoices or on the header it can't go.
+  expect(
+    drag(
+      screen.getByRole("link", { name: "Daily signups" }),
+      screen.getByRole("link", { name: "Unpaid invoices" }),
+    ),
+  ).toBe(false);
+  expect(drag(screen.getByRole("link", { name: "Daily signups" }), headerOf(global))).toBe(false);
+  expect(
+    drag(
+      screen.getByRole("link", { name: "Daily signups" }),
+      screen.getByRole("button", { name: /^Month end/ }),
+    ),
+  ).toBe(true);
+
+  await waitFor(() => {
+    expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Daily signups", "Unpaid invoices"]);
+  });
+  expect(screen.getByRole("button", { name: /^Month end/ }).getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(sent).toEqual([{ folderId: null }, { folderId: monthEnd.id }]);
+});
+
+test("drags a folder, but not into itself or a folder inside it", async () => {
+  let sent: unknown;
+  server.use(
+    http.patch("/api/folders/:id", async ({ request }) => {
+      sent = updateFolderRequest.parse(await request.json());
+      return HttpResponse.json({ ...monthEnd, parentId: null });
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/queries");
+  const financeToggle = await screen.findByRole("button", { name: /^Finance/ });
+  await user.click(financeToggle);
+  const monthEndToggle = screen.getByRole("button", { name: /^Month end/ });
+
+  expect(drag(financeToggle, monthEndToggle)).toBe(false);
+  expect(drag(financeToggle, financeToggle)).toBe(false);
+  expect(drag(monthEndToggle, headerOf(screen.getByRole("region", { name: "Global" })))).toBe(true);
+
+  await waitFor(() => {
+    expect(rowsOf(screen.getByRole("region", { name: "Global" }))).toEqual([
+      "Finance/",
+      "Month end/",
+      "Daily signups",
+      "Unpaid invoices",
+    ]);
+  });
+  expect(sent).toEqual({ parentId: null });
+});
+
+test("says why a dragged query couldn't be moved", async () => {
+  server.use(
+    http.patch("/api/saved-queries/:id", () =>
+      HttpResponse.json({ error: "That folder is gone" }, { status: 404 }),
+    ),
+  );
+  renderApp("/queries");
+
+  drag(
+    await screen.findByRole("link", { name: "Open orders" }),
+    screen.getByRole("button", { name: /^Scratch/ }),
+  );
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Couldn't move Open orders: That folder is gone",
+  );
+});
+
+test("drags only what its user can change", async () => {
+  server.use(
+    http.get("/api/me", () => HttpResponse.json(viewer)),
+    http.get("/api/folders", () =>
+      HttpResponse.json({ folders: [{ ...finance, canEdit: false }, scratch] }),
+    ),
+    http.get("/api/saved-queries", () =>
+      HttpResponse.json({ savedQueries: [{ ...daily, canEdit: false }, open] }),
+    ),
+  );
+  renderApp("/queries");
+
+  const draggable = (element: HTMLElement) => element.closest("tr")?.getAttribute("draggable");
+  expect(draggable(await screen.findByRole("link", { name: "Daily signups" }))).toBeNull();
+  expect(draggable(screen.getByRole("button", { name: /^Finance/ }))).toBeNull();
+  expect(draggable(screen.getByRole("button", { name: /^Scratch/ }))).toBe("true");
+});
+
+test("drags dashboards into folders of dashboards", async () => {
+  let sent: unknown;
+  server.use(
+    http.patch("/api/dashboards/:id", async ({ request, params }) => {
+      sent = updateDashboardRequest.parse(await request.json());
+      return HttpResponse.json({
+        id: params.id,
+        name: "Shop overview",
+        description: null,
+        scope: "global",
+        itemCount: 0,
+        refreshMinutes: null,
+        folderId: teams.id,
+        owner: null,
+        canEdit: true,
+        createdAt: "2026-01-08T09:00:00.000Z",
+        updatedAt: "2026-01-08T09:00:00.000Z",
+        items: [],
+      });
+    }),
+  );
+  renderApp("/dashboards");
+
+  expect(
+    drag(
+      await screen.findByRole("link", { name: "Shop overview" }),
+      screen.getByRole("button", { name: /^Teams/ }),
+    ),
+  ).toBe(true);
+
+  await waitFor(() => {
+    expect(rowsOf(screen.getByRole("region", { name: "Global" }))).toEqual([
+      "Teams/",
+      "Shop overview",
+    ]);
+  });
+  expect(sent).toEqual({ folderId: teams.id });
 });
 
 test("deletes only an empty folder", async () => {

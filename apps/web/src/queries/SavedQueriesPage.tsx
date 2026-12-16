@@ -29,6 +29,7 @@ import {
   FolderRow,
 } from "@/folders/FolderRows";
 import { canMove, destinationsOf, type Entry, entriesOf, indentOf } from "@/folders/tree";
+import { useFolderDrag } from "@/folders/useFolderDrag";
 import { useFolders } from "@/folders/useFolders";
 import { displayName } from "@/lib/display";
 import { type Loaded, useLoaded } from "@/lib/loaded";
@@ -59,8 +60,11 @@ function ShownAs({ query }: { query: SavedQuery }) {
 
 // One scope's folders and queries, as a table, each folder's queries under it while it's open.
 // Its columns are fixed widths, so the personal and global tables line up one above the other.
+// Its rows are dragged into folders, and to the top on its header.
 function SavedQueriesTable({
+  scope,
   entries,
+  drag,
   onToggle,
   onFolderAction,
   onEdit,
@@ -68,7 +72,9 @@ function SavedQueriesTable({
   movable,
   onDelete,
 }: {
+  scope: QueryScope;
   entries: Entry<SavedQuery>[];
+  drag: ReturnType<typeof useFolderDrag<SavedQuery>>;
   onToggle: (id: string) => void;
   onFolderAction: (action: FolderAction) => void;
   onEdit: (query: SavedQuery) => void;
@@ -77,9 +83,9 @@ function SavedQueriesTable({
   onDelete: (query: SavedQuery) => void;
 }) {
   return (
-    <Table className="min-w-2xl table-fixed">
+    <Table className="min-w-2xl table-fixed" {...drag.table}>
       <TableHeader>
-        <TableRow>
+        <TableRow {...drag.top(scope)}>
           <TableHead>Name</TableHead>
           <TableHead className="w-48">Database</TableHead>
           <TableHead className="w-36">Shown as</TableHead>
@@ -99,16 +105,23 @@ function SavedQueriesTable({
                 span={4}
                 onToggle={onToggle}
                 onAction={onFolderAction}
+                drag={drag.row(entry)}
               />
             );
           }
           const { item: query } = entry;
           return (
-            <TableRow key={query.id} className={cn(entry.fresh && "animate-fade-in")}>
+            <TableRow
+              key={query.id}
+              {...drag.row(entry)}
+              className={cn(entry.fresh && "animate-fade-in")}
+            >
               <TableCell className="break-words whitespace-normal">
                 <div style={indentOf(entry.depth)}>
                   <a
                     href={explorePathOf(query)}
+                    // So dragging it drags its row into a folder.
+                    draggable={false}
                     className="font-medium underline-offset-4 hover:underline"
                     onClick={(event: MouseEvent) => {
                       event.preventDefault();
@@ -198,7 +211,8 @@ function SavedQueriesTable({
  * top. Opening one takes it to the explorer, where its SQL and database are changed; its name,
  * description, who sees it and its folder are changed here, and it can be deleted, by those who
  * can change it. New queries are saved from the explorer. Folders are made here, personal or
- * global for good, and renamed, moved and, once empty, deleted.
+ * global for good, and renamed, moved and, once empty, deleted. Queries and folders are moved
+ * with a dialog, or dragged into a folder or onto a table's header for the top.
  */
 export function SavedQueriesPage({ user }: { user: Me }) {
   const loaded = useLoaded(fetchSavedQueries);
@@ -211,6 +225,13 @@ export function SavedQueriesPage({ user }: { user: Me }) {
   const change = (id: string, query: SavedQuery | null) => {
     setChanged((current) => new Map(current).set(id, query));
   };
+  const drag = useFolderDrag<SavedQuery>({
+    filing,
+    moveItem: async (query, folderId) => {
+      const saved = await updateSavedQuery(query.id, { folderId });
+      change(saved.id, saved);
+    },
+  });
   const { folders } = filing;
   const entries = (scope: QueryScope) =>
     entriesOf(
@@ -236,9 +257,11 @@ export function SavedQueriesPage({ user }: { user: Me }) {
   const onFolderAction = (action: FolderAction) => {
     setOpen({ kind: "folder", action });
   };
-  const table = (scopeEntries: Entry<SavedQuery>[]) => (
+  const table = (scope: QueryScope, scopeEntries: Entry<SavedQuery>[]) => (
     <SavedQueriesTable
+      scope={scope}
       entries={scopeEntries}
+      drag={drag}
       onToggle={filing.toggle}
       onFolderAction={onFolderAction}
       onEdit={edit}
@@ -286,6 +309,11 @@ export function SavedQueriesPage({ user }: { user: Me }) {
       ) : (
         !ready && <Loading />
       )}
+      {drag.error && (
+        <p role="alert" className="animate-fade-in text-sm text-destructive">
+          {drag.error}
+        </p>
+      )}
       {ready && queries.length === 0 && folders.length === 0 && (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           No saved queries yet. Write one in the explorer and save it to find it here.
@@ -298,14 +326,14 @@ export function SavedQueriesPage({ user }: { user: Me }) {
             count={personal.length}
             empty="None yet. Queries you save are yours alone until you share them."
           >
-            {table(personal)}
+            {table("personal", personal)}
           </ScopeSection>
           <ScopeSection
             scope="global"
             count={global.length}
             empty="None yet. Queries shared with everyone show here."
           >
-            {table(global)}
+            {table("global", global)}
           </ScopeSection>
         </>
       )}
