@@ -2,52 +2,23 @@ import type {
   Connection,
   createConnectionRequest,
   ExplorableConnection,
-  SslMode,
   testConnectionRequest,
   TestConnectionResult,
   updateConnectionRequest,
 } from "@pg_select1/shared";
+import { eq } from "drizzle-orm";
 import { Client } from "pg";
 import type { z } from "zod";
 
 import type { SessionUser } from "../../auth";
 import { decryptSecret, encryptSecret } from "../../crypto";
-import { db } from "../../db";
+import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { dropForeignTables, type FdwTarget } from "../../fdw";
+import { connections } from "../../schema";
 import { clientConfig, closeTarget, type PooledTarget, type Target } from "../../targets";
 
-const connectionFields = [
-  "id",
-  "name",
-  "host",
-  "port",
-  "fdwHostOverride",
-  "fdwPortOverride",
-  "database",
-  "username",
-  "encryptedPassword",
-  "sslMode",
-  "visible",
-  "createdAt",
-  "updatedAt",
-] as const;
-
-interface ConnectionRow {
-  id: string;
-  name: string;
-  host: string;
-  port: number;
-  fdwHostOverride: string | null;
-  fdwPortOverride: number | null;
-  database: string;
-  username: string;
-  encryptedPassword: string | null;
-  sslMode: SslMode;
-  visible: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
+type ConnectionRow = typeof connections.$inferSelect;
 
 // How long a test waits for a database to answer, connecting and then querying.
 const TEST_TIMEOUT_MS = 10_000;
@@ -71,13 +42,13 @@ function toConnection(row: ConnectionRow): Connection {
 }
 
 async function findConnection(id: string): Promise<ConnectionRow> {
-  const row = await db.orm.public.Connection.select(...connectionFields).first({ id });
+  const row = await db.query.connections.findFirst({ where: { id } });
   if (!row) throw new HttpError(404, "There's no such connection");
   return row;
 }
 
 async function ensureNameIsFree(name: string, exceptId?: string): Promise<void> {
-  const existing = await db.orm.public.Connection.select("id").first({ name });
+  const existing = await db.query.connections.findFirst({ columns: { id: true }, where: { name } });
   if (existing && existing.id !== exceptId) {
     throw new HttpError(409, `There's already a connection called ${name}`);
   }
@@ -178,9 +149,7 @@ export async function testTarget(target: Target): Promise<TestConnectionResult> 
 
 /** Answers every connection, by name, for an admin. */
 export async function listConnections(): Promise<Connection[]> {
-  const rows = await db.orm.public.Connection.select(...connectionFields)
-    .orderBy((c) => c.name.asc())
-    .all();
+  const rows = await db.query.connections.findMany({ orderBy: { name: "asc" } });
   return rows.map(toConnection);
 }
 
@@ -195,12 +164,16 @@ export async function createConnection(
 ): Promise<Connection> {
   await ensureNameIsFree(input.name);
   const { password, fdwHostOverride, fdwPortOverride, ...settings } = input;
-  const row = await db.orm.public.Connection.select(...connectionFields).create({
-    ...settings,
-    fdwHostOverride: fdwHostOverride ?? null,
-    fdwPortOverride: fdwPortOverride ?? null,
-    ...(password === undefined ? {} : { encryptedPassword: encryptSecret(password) }),
-  });
+  const row = await db
+    .insert(connections)
+    .values({
+      ...settings,
+      fdwHostOverride: fdwHostOverride ?? null,
+      fdwPortOverride: fdwPortOverride ?? null,
+      ...(password === undefined ? {} : { encryptedPassword: encryptSecret(password) }),
+    })
+    .returning()
+    .then(insertedRow);
   return toConnection(row);
 }
 
@@ -231,20 +204,24 @@ export async function updateConnection(
     password,
     visible,
   } = changes;
-  const updated = await db.orm.public.Connection.where({ id })
-    .select(...connectionFields)
-    .update({
-      ...(name === undefined ? {} : { name }),
-      ...(host === undefined ? {} : { host }),
-      ...(port === undefined ? {} : { port }),
-      ...(fdwHostOverride === undefined ? {} : { fdwHostOverride }),
-      ...(fdwPortOverride === undefined ? {} : { fdwPortOverride }),
-      ...(database === undefined ? {} : { database }),
-      ...(username === undefined ? {} : { username }),
-      ...(sslMode === undefined ? {} : { sslMode }),
-      ...(visible === undefined ? {} : { visible }),
-      ...(password === undefined ? {} : { encryptedPassword: encryptSecret(password) }),
-    });
+  // Fields left undefined keep what they were; `updatedAt` is set so there's always one to set.
+  const [updated] = await db
+    .update(connections)
+    .set({
+      name,
+      host,
+      port,
+      fdwHostOverride,
+      fdwPortOverride,
+      database,
+      username,
+      sslMode,
+      visible,
+      encryptedPassword: password === undefined ? undefined : encryptSecret(password),
+      updatedAt: new Date(),
+    })
+    .where(eq(connections.id, id))
+    .returning();
   if (!updated) throw new HttpError(404, "There's no such connection");
   await closeTarget(id);
   await dropForeignTables(before.name, id);
@@ -259,7 +236,7 @@ export async function updateConnection(
  */
 export async function deleteConnection(id: string): Promise<void> {
   const row = await findConnection(id);
-  await db.orm.public.Connection.where({ id }).delete();
+  await db.delete(connections).where(eq(connections.id, id));
   await closeTarget(id);
   await dropForeignTables(row.name);
 }
@@ -271,8 +248,11 @@ export async function deleteConnection(id: string): Promise<void> {
 export async function listExplorableConnections(
   user: SessionUser,
 ): Promise<ExplorableConnection[]> {
-  const query = db.orm.public.Connection.select("id", "name").orderBy((c) => c.name.asc());
-  return user.role === "admin" ? query.all() : query.where({ visible: true }).all();
+  return db.query.connections.findMany({
+    columns: { id: true, name: true },
+    where: user.role === "admin" ? {} : { visible: true },
+    orderBy: { name: "asc" },
+  });
 }
 
 /**
@@ -285,7 +265,10 @@ export async function findExplorableConnection(
   id: string,
   user: SessionUser,
 ): Promise<ExplorableConnection> {
-  const row = await db.orm.public.Connection.select("id", "name", "visible").first({ id });
+  const row = await db.query.connections.findFirst({
+    columns: { id: true, name: true, visible: true },
+    where: { id },
+  });
   if (!row || (!row.visible && user.role !== "admin")) {
     throw new HttpError(404, "There's no such connection");
   }
@@ -320,7 +303,10 @@ function decrypted(row: ConnectionRow): FdwTarget {
 
 /** Answers the ids of the visible connections. */
 export async function listVisibleConnectionIds(): Promise<Set<string>> {
-  const rows = await db.orm.public.Connection.select("id").where({ visible: true }).all();
+  const rows = await db.query.connections.findMany({
+    columns: { id: true },
+    where: { visible: true },
+  });
   return new Set(rows.map((row) => row.id));
 }
 
@@ -331,11 +317,7 @@ export async function listVisibleConnectionIds(): Promise<Set<string>> {
  * Those whose password can't be decrypted are left out too.
  */
 export async function listVisibleTargets(): Promise<FdwTarget[]> {
-  return decryptable(
-    await db.orm.public.Connection.select(...connectionFields)
-      .where({ visible: true })
-      .all(),
-  );
+  return decryptable(await db.query.connections.findMany({ where: { visible: true } }));
 }
 
 // The rows' targets, without those whose password can't be decrypted.
@@ -355,7 +337,7 @@ function decryptable(rows: readonly ConnectionRow[]): FdwTarget[] {
  * `PG_SELECT1_SECRET_KEY` has changed, are left out.
  */
 export async function listTargets(): Promise<PooledTarget[]> {
-  return decryptable(await db.orm.public.Connection.select(...connectionFields).all());
+  return decryptable(await db.query.connections.findMany());
 }
 
 /**

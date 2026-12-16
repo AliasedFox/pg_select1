@@ -9,29 +9,16 @@ import type {
   SavedQuery,
   updateSavedQueryRequest,
 } from "@pg_select1/shared";
-import { or } from "@prisma/orm-postgres/orm-client";
+import { eq } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { SessionUser } from "../../auth";
-import { db } from "../../db";
+import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
+import { savedQueries } from "../../schema";
 import { findExplorableConnection } from "../connection/service";
 import { runFdwQuery } from "../explore/fdw";
 import { runQuery } from "../explore/service";
-
-const savedQueryFields = [
-  "id",
-  "name",
-  "description",
-  "sql",
-  "scope",
-  "fdw",
-  "display",
-  "chartKind",
-  "ownerId",
-  "createdAt",
-  "updatedAt",
-] as const;
 
 // How a saved query's display is kept in its row.
 interface DisplayColumns {
@@ -53,11 +40,11 @@ interface SavedQueryRow extends DisplayColumns {
   connection: { id: string; name: string; visible: boolean } | null;
 }
 
-function savedQueries() {
-  return db.orm.public.SavedQuery.select(...savedQueryFields)
-    .include("owner", (owner) => owner.select("id", "name"))
-    .include("connection", (c) => c.select("id", "name", "visible"));
-}
+// What a saved query's row comes with: who owns it, and the connection it runs on.
+const withOwnerAndConnection = {
+  owner: { columns: { id: true, name: true } },
+  connection: { columns: { id: true, name: true, visible: true } },
+} as const;
 
 // A personal query is its owner's alone; a global one is everyone's.
 function canSee(row: SavedQueryRow, user: SessionUser): boolean {
@@ -130,7 +117,10 @@ function toSavedQuery(row: SavedQueryRow, user: SessionUser): SavedQuery {
 }
 
 async function findVisible(id: string, user: SessionUser): Promise<SavedQueryRow> {
-  const row = await savedQueries().first({ id });
+  const row = await db.query.savedQueries.findFirst({
+    where: { id },
+    with: withOwnerAndConnection,
+  });
   // Someone else's personal query is as good as missing.
   if (!row || !canSee(row, user)) throw new HttpError(404, "There's no such saved query");
   return row;
@@ -142,10 +132,11 @@ async function answer(id: string, user: SessionUser): Promise<SavedQuery> {
 
 /** Answers the saved queries `user` sees, by name: every global one, and their personal ones. */
 export async function listSavedQueries(user: SessionUser): Promise<SavedQuery[]> {
-  const rows = await savedQueries()
-    .where((q) => or(q.scope.eq("global"), q.ownerId.eq(user.id)))
-    .orderBy((q) => q.name.asc())
-    .all();
+  const rows = await db.query.savedQueries.findMany({
+    where: { OR: [{ scope: "global" }, { ownerId: user.id }] },
+    orderBy: { name: "asc" },
+    with: withOwnerAndConnection,
+  });
   return rows.map((row) => toSavedQuery(row, user));
 }
 
@@ -160,9 +151,10 @@ export async function findVisibleSavedQueries(
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const rows = (
-    await savedQueries()
-      .where((q) => q.id.in(unique))
-      .all()
+    await db.query.savedQueries.findMany({
+      where: { id: { in: unique } },
+      with: withOwnerAndConnection,
+    })
   ).filter((row) => canSee(row, user));
   return new Map(rows.map((row) => [row.id, toSavedQuery(row, user)]));
 }
@@ -211,15 +203,19 @@ export async function createSavedQuery(
 ): Promise<SavedQuery> {
   ensureCanShare(input.scope, user);
   const place = await placeOf({ fdw: false, connectionId: null }, input, user);
-  const created = await db.orm.public.SavedQuery.select("id").create({
-    name: input.name,
-    description: input.description ?? null,
-    sql: input.sql,
-    scope: input.scope,
-    ...place,
-    ...displayColumns(input.display),
-    ownerId: user.id,
-  });
+  const created = await db
+    .insert(savedQueries)
+    .values({
+      name: input.name,
+      description: input.description ?? null,
+      sql: input.sql,
+      scope: input.scope,
+      ...place,
+      ...displayColumns(input.display),
+      ownerId: user.id,
+    })
+    .returning({ id: savedQueries.id })
+    .then(insertedRow);
   return answer(created.id, user);
 }
 
@@ -255,14 +251,17 @@ export async function updateSavedQuery(
   );
 
   // Every field is written, so `updatedAt` moves even when only where it runs changes.
-  await db.orm.public.SavedQuery.where({ id }).update({
-    name: changes.name ?? row.name,
-    description: changes.description === undefined ? row.description : changes.description,
-    sql: changes.sql ?? row.sql,
-    scope: changes.scope ?? row.scope,
-    ...place,
-    ...displayColumns(changes.display ?? displayOf(row)),
-  });
+  await db
+    .update(savedQueries)
+    .set({
+      name: changes.name ?? row.name,
+      description: changes.description === undefined ? row.description : changes.description,
+      sql: changes.sql ?? row.sql,
+      scope: changes.scope ?? row.scope,
+      ...place,
+      ...displayColumns(changes.display ?? displayOf(row)),
+    })
+    .where(eq(savedQueries.id, id));
   return answer(id, user);
 }
 
@@ -276,5 +275,5 @@ export async function deleteSavedQuery(id: string, user: SessionUser): Promise<v
   if (!canEdit(row, user)) {
     throw new HttpError(403, "Only its owner, or an editor or admin, can delete this query");
   }
-  await db.orm.public.SavedQuery.where({ id }).delete();
+  await db.delete(savedQueries).where(eq(savedQueries.id, id));
 }

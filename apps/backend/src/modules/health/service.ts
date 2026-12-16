@@ -1,4 +1,5 @@
 import type { HealthResponse } from "@pg_select1/shared";
+import { sql } from "drizzle-orm";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import { db } from "../../db";
@@ -12,7 +13,7 @@ export async function checkHealth(): Promise<HealthResponse> {
   const started = performance.now();
   let databaseOk = false;
   try {
-    await db.query(db.raw.sql`SELECT 1 AS one`.returnsRow({ one: "pg/int4@1" }).build());
+    await db.execute(sql`SELECT 1`);
     databaseOk = true;
   } catch {
     // Reported as `database.ok: false`; the details stay in the server's logs, not the response.

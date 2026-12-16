@@ -83,7 +83,7 @@ a row cap. [docs/queries.md](docs/queries.md) has the details.
 - TypeScript
 - [Bun](https://bun.sh) / Node.js
 - React
-- [Prisma](https://www.prisma.io)
+- [Drizzle ORM](https://orm.drizzle.team)
 - PostgreSQL 15 or later, and postgres_fdw for queries across databases
 
 ## Getting started

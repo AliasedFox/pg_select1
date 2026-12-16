@@ -110,7 +110,10 @@ describe("adding", () => {
       name,
     );
 
-    const row = await db.orm.public.Connection.select("encryptedPassword").first({ name });
+    const row = await db.query.connections.findFirst({
+      columns: { encryptedPassword: true },
+      where: { name },
+    });
     expect(row?.encryptedPassword).toStartWith("v1.");
     expect(row?.encryptedPassword).not.toContain(password);
   });

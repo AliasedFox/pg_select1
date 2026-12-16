@@ -9,15 +9,24 @@ import type {
   UpdateUserRequest,
   User,
 } from "@pg_select1/shared";
+import { and, asc, eq } from "drizzle-orm";
 
 import { auth, SET_PASSWORD_LINK_DAYS } from "../../auth";
-import { db } from "../../db";
+import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { readEnv } from "../../env";
+import { dashboards, savedQueries, users, verifications } from "../../schema";
 
 const { PG_SELECT1_URL } = readEnv();
 
-const userFields = ["id", "email", "name", "role", "createdAt"] as const;
+// What a user's row is read as, and what an insert or update of one answers.
+const userFields = {
+  id: users.id,
+  email: users.email,
+  name: users.name,
+  role: users.role,
+  createdAt: users.createdAt,
+};
 
 interface UserRow {
   id: string;
@@ -29,9 +38,10 @@ interface UserRow {
 
 // Someone is active once they have a password, which Better Auth keeps in a `credential` account.
 async function usersWithPasswords(): Promise<Set<string>> {
-  const accounts = await db.orm.public.Account.where({ providerId: "credential" })
-    .select("userId")
-    .all();
+  const accounts = await db.query.accounts.findMany({
+    columns: { userId: true },
+    where: { providerId: "credential" },
+  });
   return new Set(accounts.map((account) => account.userId));
 }
 
@@ -47,24 +57,19 @@ function toUser(row: UserRow, hasPassword: boolean): User {
 }
 
 async function findUser(id: string): Promise<UserRow> {
-  const row = await db.orm.public.User.select(...userFields).first({ id });
+  const [row] = await db.select(userFields).from(users).where(eq(users.id, id));
   if (!row) throw new HttpError(404, "There's no such user");
   return row;
 }
 
 async function countAdmins(): Promise<number> {
-  const { admins } = await db.orm.public.User.where({ role: "admin" }).aggregate((aggregate) => ({
-    admins: aggregate.count(),
-  }));
-  return admins;
+  return db.$count(users, eq(users.role, "admin"));
 }
 
 /** Answers every user, oldest first, with whether they've set a password yet. */
 export async function listUsers(): Promise<User[]> {
   const [rows, withPasswords] = await Promise.all([
-    db.orm.public.User.select(...userFields)
-      .orderBy((u) => u.createdAt.asc())
-      .all(),
+    db.select(userFields).from(users).orderBy(asc(users.createdAt)),
     usersWithPasswords(),
   ]);
   return rows.map((row) => toUser(row, withPasswords.has(row.id)));
@@ -82,7 +87,7 @@ export async function listUsers(): Promise<User[]> {
 export async function createSetPasswordLink(userId: string): Promise<SetPasswordLink> {
   await findUser(userId);
   // Reset tokens are the only verifications pg_select1 makes, each holding its user's id.
-  await db.orm.public.Verification.where({ value: userId }).deleteAll();
+  await db.delete(verifications).where(eq(verifications.value, userId));
 
   const token = randomBytes(24).toString("base64url");
   const expiresAt = new Date(Date.now() + SET_PASSWORD_LINK_DAYS * 24 * 60 * 60 * 1000);
@@ -106,15 +111,17 @@ export async function createSetPasswordLink(userId: string): Promise<SetPassword
 export async function inviteUser(
   invite: InviteUserRequest,
 ): Promise<{ user: User; link: SetPasswordLink }> {
-  const existing = await db.orm.public.User.select("id").first({ email: invite.email });
+  const existing = await db.query.users.findFirst({
+    columns: { id: true },
+    where: { email: invite.email },
+  });
   if (existing) throw new HttpError(409, `${invite.email} already has an account`);
 
-  const row = await db.orm.public.User.select(...userFields).create({
-    email: invite.email,
-    name: invite.name,
-    role: invite.role,
-    emailVerified: false,
-  });
+  const row = await db
+    .insert(users)
+    .values({ email: invite.email, name: invite.name, role: invite.role, emailVerified: false })
+    .returning(userFields)
+    .then(insertedRow);
   const link = await createSetPasswordLink(row.id);
   return { user: toUser(row, false), link };
 }
@@ -125,11 +132,17 @@ export async function inviteUser(
  * @throws {HttpError} a 404 when they've been deleted meanwhile.
  */
 export async function updateMe(id: string, changes: UpdateMeRequest): Promise<Me> {
-  const updated = await db.orm.public.User.where({ id })
-    .select("id", "email", "name", "role", "theme")
-    .update({
-      ...(changes.name === undefined ? {} : { name: changes.name }),
-      ...(changes.theme === undefined ? {} : { theme: changes.theme }),
+  // A field left undefined keeps what it was; `updatedAt` is set so there's always one to set.
+  const [updated] = await db
+    .update(users)
+    .set({ name: changes.name, theme: changes.theme, updatedAt: new Date() })
+    .where(eq(users.id, id))
+    .returning({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      theme: users.theme,
     });
   if (!updated) throw new HttpError(404, "There's no such user");
   return updated;
@@ -152,12 +165,12 @@ export async function updateUser(id: string, changes: UpdateUserRequest): Promis
     throw new HttpError(409, "pg_select1 needs at least one admin");
   }
 
-  const updated = await db.orm.public.User.where({ id })
-    .select(...userFields)
-    .update({
-      ...(changes.name === undefined ? {} : { name: changes.name }),
-      ...(changes.role === undefined ? {} : { role: changes.role }),
-    });
+  // As in updateMe, `updatedAt` is set so there's always a field to set.
+  const [updated] = await db
+    .update(users)
+    .set({ name: changes.name, role: changes.role, updatedAt: new Date() })
+    .where(eq(users.id, id))
+    .returning(userFields);
   if (!updated) throw new HttpError(404, "There's no such user");
   return toUser(updated, (await usersWithPasswords()).has(id));
 }
@@ -177,11 +190,15 @@ export async function deleteUser(id: string, actingUserId: string): Promise<void
   }
 
   await db.transaction(async (tx) => {
-    await tx.orm.public.Verification.where({ value: id }).deleteAll();
+    await tx.delete(verifications).where(eq(verifications.value, id));
     // Their personal queries and dashboards go with them; their global ones stay, with no owner.
-    await tx.orm.public.Dashboard.where({ ownerId: id, scope: "personal" }).deleteAll();
-    await tx.orm.public.SavedQuery.where({ ownerId: id, scope: "personal" }).deleteAll();
+    await tx
+      .delete(dashboards)
+      .where(and(eq(dashboards.ownerId, id), eq(dashboards.scope, "personal")));
+    await tx
+      .delete(savedQueries)
+      .where(and(eq(savedQueries.ownerId, id), eq(savedQueries.scope, "personal")));
     // Sessions and accounts go with it, by their foreign keys' `ON DELETE CASCADE`.
-    await tx.orm.public.User.where({ id }).delete();
+    await tx.delete(users).where(eq(users.id, id));
   });
 }

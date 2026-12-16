@@ -20,9 +20,6 @@ storybook-static/
 .vite/
 vite.config.ts.timestamp-*
 
-# Prisma 8: the contract's contract.json and contract.d.ts (src/prisma/generated/) and the
-# migrations are committed, so nothing of Prisma's is ignored.
-
 # Local Postgres data and dumps
 pgdata/
 *.dump

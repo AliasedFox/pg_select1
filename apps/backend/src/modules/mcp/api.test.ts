@@ -16,7 +16,8 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { request, signedInAs } from "../../../test/api";
-import { db } from "../../db";
+import { db, insertedRow } from "../../db";
+import { connections } from "../../schema";
 import { refreshCatalogs } from "../explore/catalog";
 
 // A database of its own in the test run's Postgres, for the tools that read a target.
@@ -112,15 +113,19 @@ async function callTool(name: string, args: Record<string, unknown>, cookie: str
 
 async function addConnection(visible: boolean) {
   const name = `mcp_${crypto.randomUUID().slice(0, 8)}`;
-  const row = await db.orm.public.Connection.select("id").create({
-    name,
-    host: "localhost",
-    port: 5432,
-    database: "postgres",
-    username: "postgres",
-    sslMode: "disable",
-    visible,
-  });
+  const row = await db
+    .insert(connections)
+    .values({
+      name,
+      host: "localhost",
+      port: 5432,
+      database: "postgres",
+      username: "postgres",
+      sslMode: "disable",
+      visible,
+    })
+    .returning({ id: connections.id })
+    .then(insertedRow);
   return { id: row.id, name };
 }
 

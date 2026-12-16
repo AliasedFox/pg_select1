@@ -21,7 +21,7 @@ flowchart LR
   t1[("shop")]
   t2[("crm")]
 
-  api -- "Prisma, as select1" --> meta
+  api -- "Drizzle, as select1" --> meta
   api -- "one connection: pg" --> t1
   api -- "one connection: pg" --> t2
   api -- "fdw: pg, as select1_query" --> fdw

@@ -12,7 +12,8 @@ import { listWebDir, serveWeb, type WebFiles } from "./web";
  * Starts pg_select1: sets up fdw queries, saying what's missing when they can't work, then its
  * background jobs, then the API, and the web app's build when there is one, on one port. On
  * SIGTERM or SIGINT, as from `docker stop`, it stops taking requests and lets the jobs that are
- * running finish before it exits.
+ * running finish before it exits. The database must be up to date: `pg_select1 serve` migrates
+ * it first.
  *
  * @param webFiles the web app's files, when they're embedded in a compiled executable; otherwise
  *   they're read from `PG_SELECT1_WEB_DIR`, or the web app's `dist/` next to this source. Without
@@ -39,5 +40,3 @@ export async function start(webFiles?: WebFiles): Promise<void> {
   process.once("SIGTERM", () => void shutdown());
   process.once("SIGINT", () => void shutdown());
 }
-
-if (import.meta.main) await start();

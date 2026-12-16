@@ -250,10 +250,11 @@ test("logs each build and drop in fdw_builds", async () => {
     headers: { cookie: admin.cookie },
   });
 
-  const log = await db.orm.public.FdwBuild.select("action", "connectionId", "tableCount")
-    .where({ connectionName: logged.name })
-    .orderBy((b) => b.createdAt.asc())
-    .all();
+  const log = await db.query.fdwBuilds.findMany({
+    columns: { action: true, connectionId: true, tableCount: true },
+    where: { connectionName: logged.name },
+    orderBy: { createdAt: "asc" },
+  });
   // Built once, though queried twice, and dropped with the connection, whose id is gone with it.
   expect(log).toEqual([
     { action: "build", connectionId: null, tableCount: 1 },

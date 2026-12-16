@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { connection, errorResponse, savedQuery, savedQueryList } from "@pg_select1/shared";
+import { DrizzleQueryError, eq } from "drizzle-orm";
 
 import { request, signedInAs } from "../../../test/api";
 import { db } from "../../db";
+import { savedQueries } from "../../schema";
 
 function json(body: unknown, cookie: string, method = "POST"): RequestInit {
   return { method, body: JSON.stringify(body), headers: { cookie } };
@@ -237,7 +239,10 @@ describe("changing and deleting", () => {
     });
     await change({ display: { type: "number" } });
     expect(
-      await db.orm.public.SavedQuery.select("display", "chartKind").first({ id: saved.id }),
+      await db.query.savedQueries.findFirst({
+        columns: { display: true, chartKind: true },
+        where: { id: saved.id },
+      }),
     ).toEqual({ display: "number", chartKind: null });
   });
 
@@ -291,15 +296,19 @@ describe("changing and deleting", () => {
   test("the database refuses a multi-database query on a connection", async () => {
     const saved = await save(admin.cookie, { fdw: true, connectionId: undefined });
 
-    const error = await db.orm.public.SavedQuery.where({ id: saved.id })
-      .update({ connectionId: shop.id })
+    const error = await db
+      .update(savedQueries)
+      .set({ connectionId: shop.id })
+      .where(eq(savedQueries.id, saved.id))
       .then(
         () => undefined,
         (reason: unknown) => reason,
       );
 
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toContain("saved_queries_fdw_no_connection");
+    // Drizzle wraps Postgres's error, which names the check, as its cause.
+    expect(error).toBeInstanceOf(DrizzleQueryError);
+    const cause = error instanceof DrizzleQueryError ? error.cause : undefined;
+    expect(String(cause)).toContain("saved_queries_fdw_no_connection");
   });
 
   test("an editor changes and deletes anyone's global query; a viewer can't", async () => {
@@ -404,7 +413,7 @@ describe("what goes with what", () => {
     });
 
     expect(res.status).toBe(204);
-    expect(await db.orm.public.SavedQuery.select("id").first({ id: personal.id })).toBeNull();
+    expect(await db.query.savedQueries.findFirst({ where: { id: personal.id } })).toBeUndefined();
     const kept = (await list(admin.cookie)).find((q) => q.id === shared.id);
     expect(kept?.owner).toBeNull();
   });
