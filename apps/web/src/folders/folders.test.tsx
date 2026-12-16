@@ -86,6 +86,35 @@ test("keeps folders open when the list is opened again", async () => {
   expect(await screen.findByRole("link", { name: "Unpaid invoices" })).toBeDefined();
 });
 
+test("expands and collapses every folder at once", async () => {
+  withUnpaidInFinance();
+  const user = userEvent.setup();
+  renderApp("/queries");
+
+  await screen.findByRole("button", { name: /^Finance/ });
+  const global = screen.getByRole("region", { name: "Global" });
+  const collapse = screen.getByRole("button", { name: "Collapse all folders" });
+  expect(collapse.hasAttribute("disabled")).toBe(true);
+
+  await user.click(screen.getByRole("button", { name: "Expand all folders" }));
+
+  expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Unpaid invoices", "Daily signups"]);
+  expect(screen.getByRole("button", { name: /^Month end/ }).getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(screen.getByRole("button", { name: /^Scratch/ }).getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "Expand all folders" }).hasAttribute("disabled")).toBe(
+    true,
+  );
+
+  await user.click(collapse);
+
+  expect(rowsOf(global)).toEqual(["Finance/", "Daily signups"]);
+  expect(collapse.hasAttribute("disabled")).toBe(true);
+});
+
 test("makes a folder, choosing who sees it for good", async () => {
   let sent: unknown;
   server.use(
