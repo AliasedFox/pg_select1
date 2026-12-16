@@ -18,7 +18,6 @@ import {
   viewer,
 } from "../../test/fixtures";
 import { ExplorePage } from "./ExplorePage";
-import { HistoryDialog } from "./HistoryDialog";
 import { TableStructureDialog } from "./TableStructureDialog";
 
 const meta = preview.meta({
@@ -155,33 +154,6 @@ export const NoDatabasesForAViewer = meta.story({
   beforeEach({ msw }) {
     msw.use(http.get("/api/explore/connections", () => HttpResponse.json({ connections: [] })));
   },
-});
-
-// Versions of the SQL kept as it was written, the newest the one in the editor.
-const versions = [
-  {
-    id: 3,
-    sql: "select c.email, count(*) as orders\nfrom customers c\njoin orders o on o.customer_id = c.id\ngroup by c.email\norder by orders desc\nlimit 20",
-    at: new Date("2026-11-26T10:42:18"),
-  },
-  {
-    id: 2,
-    sql: "select c.email, count(*)\nfrom customers c\njoin orders o on o.customer_id = c.id\ngroup by c.email",
-    at: new Date("2026-11-26T10:40:03"),
-  },
-  { id: 1, sql: 'select * from "public"."customers"', at: new Date("2026-11-26T10:37:51") },
-];
-
-export const History = meta.story({
-  render: () => (
-    <HistoryDialog
-      entries={versions}
-      current={versions[0]?.sql ?? ""}
-      onRestore={() => undefined}
-      focusAfterRestore={() => undefined}
-      onOpenChange={() => undefined}
-    />
-  ),
 });
 
 // The customers' table: its columns, constraints, an invalid index, a disabled trigger and the

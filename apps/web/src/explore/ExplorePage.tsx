@@ -14,7 +14,6 @@ import {
   CopyPlusIcon,
   EraserIcon,
   HashIcon,
-  HistoryIcon,
   PlayIcon,
   SaveIcon,
   TableIcon,
@@ -49,8 +48,6 @@ import {
   runOn,
 } from "./api";
 import { DatabaseSelect, MULTI_DATABASE, NoDatabases } from "./DatabaseSelect";
-import { useSqlHistory } from "./history";
-import { HistoryDialog } from "./HistoryDialog";
 import { MultiDatabaseList } from "./MultiDatabaseList";
 import { TableList } from "./TableList";
 import { TableStructureDialog } from "./TableStructureDialog";
@@ -163,9 +160,6 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * Multi-database, picked and its result shown as it was saved, and run at once there. Changes to a saved query `user` can change, how it's shown
  * included, are saved over it; any other is saved as a new one.
  *
- * The versions of the SQL as it's written are kept in memory, until the page is left or
- * reloaded, and one can be put back from the History dialog.
- *
  * Picking **Multi-database** (`?multi`) runs queries on every visible database at once, through
  * postgres_fdw, with each table written as `<connection>__<schema>.<table>`. The tables listed
  * beside it are then every such database's, under its name, written that way when clicked or
@@ -189,8 +183,6 @@ export function ExplorePage({ user }: { user: Me }) {
     ? null
     : (params.get("connection") ?? savedQuery?.connection?.name ?? null);
   const [sql, setSql] = useState("");
-  const history = useSqlHistory(sql);
-  const [historyDialog, setHistoryDialog] = useState(false);
   // The table whose structure is shown, if any, and the connection it's in.
   const [described, setDescribed] = useState<
     { connectionId: string; table: TargetTable } | undefined
@@ -310,7 +302,6 @@ export function ExplorePage({ user }: { user: Me }) {
   // Runs `text`, the SQL as written unless given.
   const start = (text = sql) => {
     if (!on || !text.trim() || text === functionSql || current.current) return;
-    history.keep(text);
     // The next page of the last result won't be wanted once this one's in.
     page.current = undefined;
     setPaging({ kind: "idle" });
@@ -476,7 +467,6 @@ export function ExplorePage({ user }: { user: Me }) {
                     ...t,
                     schema: `${database.name}__${t.schema}`,
                   })}`;
-                  history.keep(sql);
                   setSql(text);
                   setView("table");
                   drop();
@@ -503,7 +493,6 @@ export function ExplorePage({ user }: { user: Me }) {
                   openings.current += 1;
                   setFunctionError(undefined);
                   const text = `select * from ${sqlTableName(t)}`;
-                  history.keep(sql);
                   setSql(text);
                   // A table's rows are for reading, whatever the last result was switched to.
                   setView("table");
@@ -523,7 +512,6 @@ export function ExplorePage({ user }: { user: Me }) {
                   fetchFunctionDefinition(connection.id, fn).then(
                     (definition) => {
                       if (openings.current !== thisOpening) return;
-                      history.keep(sql);
                       setSql(definition);
                       setFunctionSql(definition);
                     },
@@ -608,7 +596,6 @@ export function ExplorePage({ user }: { user: Me }) {
                   disabled={!sql && !shown && status === "idle" && !queryId}
                   onClick={() => {
                     drop();
-                    history.keep(sql);
                     setSql("");
                     openings.current += 1;
                     setFunctionError(undefined);
@@ -618,14 +605,6 @@ export function ExplorePage({ user }: { user: Me }) {
                     runOnOpen.current = undefined;
                     if (queryId) navigate(explorePath(picked, null));
                     editor.current?.focus();
-                  }}
-                />
-                <IconButton
-                  label="History"
-                  icon={<HistoryIcon />}
-                  disabled={history.entries.length === 0}
-                  onClick={() => {
-                    setHistoryDialog(true);
                   }}
                 />
                 {/* Over the saved query open, when `user` can change it; else as a new one. */}
@@ -696,20 +675,6 @@ export function ExplorePage({ user }: { user: Me }) {
                 )}
               </div>
             </form>
-            {historyDialog && (
-              <HistoryDialog
-                entries={history.entries}
-                current={sql}
-                onOpenChange={setHistoryDialog}
-                onRestore={(entry) => {
-                  // What's there now is kept too, so the restore can be undone.
-                  history.keep(sql);
-                  setSql(entry.sql);
-                  setHistoryDialog(false);
-                }}
-                focusAfterRestore={() => editor.current?.focus()}
-              />
-            )}
             {saveDialog && on && (
               <SaveQueryDialog
                 user={user}
