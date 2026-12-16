@@ -11,16 +11,17 @@ import { server } from "../../test/server";
 
 const [overview, weekly] = dashboards;
 
-test("lists dashboards with how many queries are on them, their scope and who made them", async () => {
+test("lists personal dashboards, then global ones", async () => {
   renderApp("/dashboards");
 
   const overviewRow = (await screen.findByRole("link", { name: "Shop overview" })).closest("tr");
-  const weeklyRow = screen.getByRole("link", { name: "Weekly review" }).closest("tr");
+  const personal = screen.getByRole("region", { name: "Personal" });
+  const global = screen.getByRole("region", { name: "Global" });
+  expect(personal.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(personal).getByRole("link", { name: "Weekly review" })).toBeDefined();
+  expect(global.contains(overviewRow)).toBe(true);
   expect(within(overviewRow!).getByText("3")).toBeDefined();
-  expect(within(overviewRow!).getByText("global")).toBeDefined();
-  expect(within(overviewRow!).getByText("You")).toBeDefined();
   expect(within(overviewRow!).getByText(overview!.description!)).toBeDefined();
-  expect(within(weeklyRow!).getByText("personal")).toBeDefined();
   const nav = screen.getByRole("navigation", { name: "Main" });
   expect(within(nav).getByRole("link", { name: "Dashboards" }).getAttribute("aria-current")).toBe(
     "page",

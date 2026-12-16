@@ -4,6 +4,7 @@ import { type MouseEvent, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
 import { Loading } from "@/components/Loading";
+import { ScopeSection } from "@/components/ScopeSection";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,7 +22,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { type Loaded, useLoaded } from "@/lib/loaded";
-import { ScopeBadge } from "@/queries/SavedQueryDialogs";
 import { navigate } from "@/router";
 
 import { dashboardPath, fetchDashboards } from "./api";
@@ -34,14 +34,107 @@ type Open =
   | { kind: "edit"; dashboard: DashboardSummary }
   | { kind: "delete"; dashboard: DashboardSummary };
 
-function ownerOf(dashboard: DashboardSummary, user: Me): string {
-  if (!dashboard.owner) return "A deleted user";
-  return dashboard.owner.id === user.id ? "You" : dashboard.owner.name;
+// One scope's dashboards, as a table. Its columns are fixed widths, so the personal and global
+// tables line up one above the other.
+function DashboardsTable({
+  dashboards,
+  onEdit,
+  onDelete,
+}: {
+  dashboards: DashboardSummary[];
+  onEdit: (dashboard: DashboardSummary) => void;
+  onDelete: (dashboard: DashboardSummary) => void;
+}) {
+  return (
+    <Table className="min-w-xl table-fixed">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Title</TableHead>
+          <TableHead className="w-24">Queries</TableHead>
+          <TableHead className="w-32">Updated</TableHead>
+          <TableHead className="w-12">
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {dashboards.map((dashboard) => (
+          <TableRow key={dashboard.id}>
+            <TableCell className="break-words whitespace-normal">
+              <a
+                href={dashboardPath(dashboard.id)}
+                className="font-medium underline-offset-4 hover:underline"
+                onClick={(event: MouseEvent) => {
+                  event.preventDefault();
+                  navigate(dashboardPath(dashboard.id));
+                }}
+              >
+                {dashboard.name}
+              </a>
+              {dashboard.description && (
+                <p className="line-clamp-2 text-xs text-muted-foreground">
+                  {dashboard.description}
+                </p>
+              )}
+            </TableCell>
+            <TableCell className="text-muted-foreground tabular-nums">
+              {dashboard.itemCount}
+            </TableCell>
+            <TableCell className="text-muted-foreground">
+              <time dateTime={dashboard.updatedAt}>
+                {new Date(dashboard.updatedAt).toLocaleDateString(undefined, {
+                  dateStyle: "medium",
+                })}
+              </time>
+            </TableCell>
+            <TableCell>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={`Actions for ${dashboard.name}`}>
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      navigate(dashboardPath(dashboard.id));
+                    }}
+                  >
+                    Open
+                  </DropdownMenuItem>
+                  {dashboard.canEdit && (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          onEdit(dashboard);
+                        }}
+                      >
+                        Edit details
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => {
+                          onDelete(dashboard);
+                        }}
+                      >
+                        Delete
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
 }
 
 /**
- * Lists the dashboards the signed-in user sees, by title: everyone's global ones and their own
- * personal ones. A new one is made here and opens on its own page, where its queries are added;
+ * Lists the dashboards the signed-in user sees, by title: their own personal ones first, then
+ * everyone's global ones. A new one is made here and opens on its own page, where its queries are added;
  * its title, description and who sees it are changed here too, and it can be deleted, by those
  * who can change it.
  */
@@ -55,6 +148,14 @@ export function DashboardsPage({ user }: { user: Me }) {
   const change = (id: string, dashboard: DashboardSummary | null) => {
     setChanged((current) => new Map(current).set(id, dashboard));
   };
+  const personal = dashboards?.filter((dashboard) => dashboard.scope === "personal") ?? [];
+  const global = dashboards?.filter((dashboard) => dashboard.scope === "global") ?? [];
+  const edit = (dashboard: DashboardSummary) => {
+    setOpen({ kind: "edit", dashboard });
+  };
+  const remove = (dashboard: DashboardSummary) => {
+    setOpen({ kind: "delete", dashboard });
+  };
   const closeDialog = (nextOpen: boolean) => {
     if (!nextOpen) setOpen({ kind: "none" });
   };
@@ -65,8 +166,8 @@ export function DashboardsPage({ user }: { user: Me }) {
         <div>
           <h1 className="text-lg font-semibold">Dashboards</h1>
           <p className="text-sm text-muted-foreground">
-            Saved queries shown together, run each time a dashboard is opened. A personal one is
-            yours alone; a global one everyone signed in sees.
+            Saved queries shown together, run each time a dashboard is opened. Yours first, then
+            those shared with everyone.
           </p>
         </div>
         <IconButton
@@ -90,103 +191,22 @@ export function DashboardsPage({ user }: { user: Me }) {
         </div>
       )}
       {dashboards !== undefined && dashboards.length > 0 && (
-        <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Title</TableHead>
-                <TableHead>Queries</TableHead>
-                <TableHead>Scope</TableHead>
-                <TableHead>Made by</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead className="w-12">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {dashboards.map((dashboard) => (
-                <TableRow key={dashboard.id}>
-                  <TableCell className="max-w-md whitespace-normal">
-                    <a
-                      href={dashboardPath(dashboard.id)}
-                      className="font-medium underline-offset-4 hover:underline"
-                      onClick={(event: MouseEvent) => {
-                        event.preventDefault();
-                        navigate(dashboardPath(dashboard.id));
-                      }}
-                    >
-                      {dashboard.name}
-                    </a>
-                    {dashboard.description && (
-                      <p className="line-clamp-2 text-xs text-muted-foreground">
-                        {dashboard.description}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground tabular-nums">
-                    {dashboard.itemCount}
-                  </TableCell>
-                  <TableCell>
-                    <ScopeBadge scope={dashboard.scope} />
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {ownerOf(dashboard, user)}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <time dateTime={dashboard.updatedAt}>
-                      {new Date(dashboard.updatedAt).toLocaleDateString(undefined, {
-                        dateStyle: "medium",
-                      })}
-                    </time>
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Actions for ${dashboard.name}`}
-                        >
-                          <MoreHorizontalIcon />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            navigate(dashboardPath(dashboard.id));
-                          }}
-                        >
-                          Open
-                        </DropdownMenuItem>
-                        {dashboard.canEdit && (
-                          <>
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setOpen({ kind: "edit", dashboard });
-                              }}
-                            >
-                              Edit details
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => {
-                                setOpen({ kind: "delete", dashboard });
-                              }}
-                            >
-                              Delete
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <>
+          <ScopeSection
+            scope="personal"
+            count={personal.length}
+            empty="None yet. Dashboards you make are yours alone until you share them."
+          >
+            <DashboardsTable dashboards={personal} onEdit={edit} onDelete={remove} />
+          </ScopeSection>
+          <ScopeSection
+            scope="global"
+            count={global.length}
+            empty="None yet. Dashboards shared with everyone show here."
+          >
+            <DashboardsTable dashboards={global} onEdit={edit} onDelete={remove} />
+          </ScopeSection>
+        </>
       )}
 
       {open.kind === "new" && (
