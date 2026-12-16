@@ -28,6 +28,7 @@ import {
   RenameFolderDialog,
 } from "./FolderDialogs";
 import { destinationsOf, type Entry, type Filed, indentOf } from "./tree";
+import type { RowDrag } from "./useFolderDrag";
 import type { useFolders } from "./useFolders";
 
 /** Something to do to a folder, in its dialog: make one in it, rename, move or delete it. */
@@ -68,22 +69,25 @@ export function ExpandFoldersButtons({ filing }: { filing: ReturnType<typeof use
  * A folder's row in a list of saved queries or dashboards, spanning its columns but the last,
  * which has what can be done to it, for those who can change it. Its name opens and closes it,
  * and says how many folders and things are right inside it. Only an empty one can be deleted.
+ * `drag`, from {@link useFolderDrag}, lets it be dragged into another folder and dropped on.
  */
 export function FolderRow<T extends Filed>({
   entry,
   span,
   onToggle,
   onAction,
+  drag,
 }: {
   entry: Extract<Entry<T>, { kind: "folder" }>;
   span: number;
   onToggle: (id: string) => void;
   onAction: (action: FolderAction) => void;
+  drag?: RowDrag;
 }) {
   const { folder, depth, fresh, size, open } = entry;
   const Icon = open ? FolderOpenIcon : FolderIcon;
   return (
-    <TableRow className={cn(fresh && "animate-fade-in")}>
+    <TableRow {...drag} className={cn(fresh && "animate-fade-in", drag?.className)}>
       <TableCell colSpan={span} className="break-words whitespace-normal">
         <div style={indentOf(depth)}>
           <button

@@ -29,6 +29,7 @@ import {
   FolderRow,
 } from "@/folders/FolderRows";
 import { canMove, destinationsOf, type Entry, entriesOf, indentOf } from "@/folders/tree";
+import { useFolderDrag } from "@/folders/useFolderDrag";
 import { useFolders } from "@/folders/useFolders";
 import { type Loaded, useLoaded } from "@/lib/loaded";
 import { cn } from "@/lib/utils";
@@ -48,9 +49,11 @@ type Open =
 
 // One scope's folders and dashboards, as a table, each folder's dashboards under it while it's
 // open. Its columns are fixed widths, so the personal and global tables line up one above the
-// other.
+// other. Its rows are dragged into folders, and to the top on its header.
 function DashboardsTable({
+  scope,
   entries,
+  drag,
   onToggle,
   onFolderAction,
   onEdit,
@@ -58,7 +61,9 @@ function DashboardsTable({
   movable,
   onDelete,
 }: {
+  scope: QueryScope;
   entries: Entry<DashboardSummary>[];
+  drag: ReturnType<typeof useFolderDrag<DashboardSummary>>;
   onToggle: (id: string) => void;
   onFolderAction: (action: FolderAction) => void;
   onEdit: (dashboard: DashboardSummary) => void;
@@ -67,9 +72,9 @@ function DashboardsTable({
   onDelete: (dashboard: DashboardSummary) => void;
 }) {
   return (
-    <Table className="min-w-xl table-fixed">
+    <Table className="min-w-xl table-fixed" {...drag.table}>
       <TableHeader>
-        <TableRow>
+        <TableRow {...drag.top(scope)}>
           <TableHead>Title</TableHead>
           <TableHead className="w-24">Queries</TableHead>
           <TableHead className="w-32">Updated</TableHead>
@@ -88,16 +93,23 @@ function DashboardsTable({
                 span={3}
                 onToggle={onToggle}
                 onAction={onFolderAction}
+                drag={drag.row(entry)}
               />
             );
           }
           const { item: dashboard } = entry;
           return (
-            <TableRow key={dashboard.id} className={cn(entry.fresh && "animate-fade-in")}>
+            <TableRow
+              key={dashboard.id}
+              {...drag.row(entry)}
+              className={cn(entry.fresh && "animate-fade-in")}
+            >
               <TableCell className="break-words whitespace-normal">
                 <div style={indentOf(entry.depth)}>
                   <a
                     href={dashboardPath(dashboard.id)}
+                    // So dragging it drags its row into a folder.
+                    draggable={false}
                     className="font-medium underline-offset-4 hover:underline"
                     onClick={(event: MouseEvent) => {
                       event.preventDefault();
@@ -188,6 +200,8 @@ function DashboardsTable({
  * opens on its own page, where its queries are added; its title, description, who sees it and
  * its folder are changed here too, and it can be deleted, by those who can change it. Folders
  * are made here, personal or global for good, and renamed, moved and, once empty, deleted.
+ * Dashboards and folders are moved with a dialog, or dragged into a folder or onto a table's
+ * header for the top.
  */
 export function DashboardsPage({ user }: { user: Me }) {
   const loaded = useLoaded(fetchDashboards);
@@ -200,6 +214,13 @@ export function DashboardsPage({ user }: { user: Me }) {
   const change = (id: string, dashboard: DashboardSummary | null) => {
     setChanged((current) => new Map(current).set(id, dashboard));
   };
+  const drag = useFolderDrag<DashboardSummary>({
+    filing,
+    moveItem: async (dashboard, folderId) => {
+      const saved = await updateDashboard(dashboard.id, { folderId });
+      change(saved.id, saved);
+    },
+  });
   const { folders } = filing;
   const entries = (scope: QueryScope) =>
     entriesOf(
@@ -225,9 +246,11 @@ export function DashboardsPage({ user }: { user: Me }) {
   const onFolderAction = (action: FolderAction) => {
     setOpen({ kind: "folder", action });
   };
-  const table = (scopeEntries: Entry<DashboardSummary>[]) => (
+  const table = (scope: QueryScope, scopeEntries: Entry<DashboardSummary>[]) => (
     <DashboardsTable
+      scope={scope}
       entries={scopeEntries}
+      drag={drag}
       onToggle={filing.toggle}
       onFolderAction={onFolderAction}
       onEdit={edit}
@@ -278,6 +301,11 @@ export function DashboardsPage({ user }: { user: Me }) {
       ) : (
         !ready && <Loading />
       )}
+      {drag.error && (
+        <p role="alert" className="animate-fade-in text-sm text-destructive">
+          {drag.error}
+        </p>
+      )}
       {ready && dashboards.length === 0 && folders.length === 0 && (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           No dashboards yet. Make one to see the rows of several saved queries on one page.
@@ -290,14 +318,14 @@ export function DashboardsPage({ user }: { user: Me }) {
             count={personal.length}
             empty="None yet. Dashboards you make are yours alone until you share them."
           >
-            {table(personal)}
+            {table("personal", personal)}
           </ScopeSection>
           <ScopeSection
             scope="global"
             count={global.length}
             empty="None yet. Dashboards shared with everyone show here."
           >
-            {table(global)}
+            {table("global", global)}
           </ScopeSection>
         </>
       )}
