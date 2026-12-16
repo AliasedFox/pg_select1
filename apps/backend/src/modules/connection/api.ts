@@ -5,7 +5,7 @@ import {
 } from "@pg_select1/shared";
 import { z } from "zod";
 
-import { type Endpoint, parseRequest } from "../../endpoint";
+import { type Endpoint, parseRequest, readBody } from "../../endpoint";
 import {
   createConnection,
   deleteConnection,
@@ -26,55 +26,55 @@ export const endpoints: Endpoint[] = [
     method: "get",
     path: "/api/connections",
     access: "admin",
-    handler: async (_req, res) => {
-      res.json({ connections: await listConnections() });
+    handler: async (c) => {
+      return c.json({ connections: await listConnections() });
     },
   },
   {
     method: "post",
     path: "/api/connections",
     access: "admin",
-    handler: async (req, res) => {
-      const input = parseRequest(createConnectionRequest, req.body);
-      res.status(201).json(await createConnection(input));
+    handler: async (c) => {
+      const input = parseRequest(createConnectionRequest, await readBody(c));
+      return c.json(await createConnection(input), 201);
     },
   },
   {
     method: "post",
     path: "/api/connections/test",
     access: "admin",
-    handler: async (req, res) => {
-      const input = parseRequest(testConnectionRequest, req.body);
-      res.json(await testSettings(input));
+    handler: async (c) => {
+      const input = parseRequest(testConnectionRequest, await readBody(c));
+      return c.json(await testSettings(input));
     },
   },
   {
     method: "patch",
     path: "/api/connections/:id",
     access: "admin",
-    handler: async (req, res) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      const changes = parseRequest(updateConnectionRequest, req.body);
-      res.json(await updateConnection(id, changes));
+    handler: async (c) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      const changes = parseRequest(updateConnectionRequest, await readBody(c));
+      return c.json(await updateConnection(id, changes));
     },
   },
   {
     method: "delete",
     path: "/api/connections/:id",
     access: "admin",
-    handler: async (req, res) => {
-      const { id } = parseRequest(connectionParams, req.params);
+    handler: async (c) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
       await deleteConnection(id);
-      res.status(204).end();
+      return c.body(null, 204);
     },
   },
   {
     method: "post",
     path: "/api/connections/:id/test",
     access: "admin",
-    handler: async (req, res) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      res.json(await testConnection(id));
+    handler: async (c) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      return c.json(await testConnection(id));
     },
   },
 ];

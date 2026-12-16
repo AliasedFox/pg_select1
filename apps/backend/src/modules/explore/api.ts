@@ -1,7 +1,7 @@
 import { runQueryRequest } from "@pg_select1/shared";
 import { z } from "zod";
 
-import { type Endpoint, parseRequest } from "../../endpoint";
+import { type Endpoint, parseRequest, readBody } from "../../endpoint";
 import { listExplorableConnections } from "../connection/service";
 import { catalogOf, listTables } from "./catalog";
 import { describeFdw, runFdwQuery } from "./fdw";
@@ -36,83 +36,83 @@ export const endpoints: Endpoint[] = [
     method: "get",
     path: "/api/explore/connections",
     access: "user",
-    handler: async (_req, res, user) => {
-      res.json({ connections: await listExplorableConnections(user) });
+    handler: async (c, user) => {
+      return c.json({ connections: await listExplorableConnections(user) });
     },
   },
   {
     method: "get",
     path: "/api/explore/connections/:id/tables",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      res.json(await listTables(id, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      return c.json(await listTables(id, user));
     },
   },
   {
     method: "get",
     path: "/api/explore/connections/:id/catalog",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      res.json(await catalogOf(id, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      return c.json(await catalogOf(id, user));
     },
   },
   {
     method: "get",
     path: "/api/explore/connections/:id/rows",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      const { schema, table } = parseRequest(tableQuery, req.query);
-      res.json(await readTable(id, schema, table, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      const { schema, table } = parseRequest(tableQuery, c.req.query());
+      return c.json(await readTable(id, schema, table, user));
     },
   },
   {
     method: "get",
     path: "/api/explore/connections/:id/structure",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      const { schema, table } = parseRequest(tableQuery, req.query);
-      res.json(await describeTable(id, schema, table, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      const { schema, table } = parseRequest(tableQuery, c.req.query());
+      return c.json(await describeTable(id, schema, table, user));
     },
   },
   {
     method: "get",
     path: "/api/explore/connections/:id/function",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      const { schema, name, arguments: args } = parseRequest(functionQuery, req.query);
-      res.json(await defineFunction(id, schema, name, args, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      const { schema, name, arguments: args } = parseRequest(functionQuery, c.req.query());
+      return c.json(await defineFunction(id, schema, name, args, user));
     },
   },
   {
     method: "post",
     path: "/api/explore/connections/:id/query",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(connectionParams, req.params);
-      const { sql, offset } = parseRequest(runQueryRequest, req.body);
-      res.json(await runQuery(id, sql, user, offset));
+    handler: async (c, user) => {
+      const { id } = parseRequest(connectionParams, c.req.param());
+      const { sql, offset } = parseRequest(runQueryRequest, await readBody(c));
+      return c.json(await runQuery(id, sql, user, offset));
     },
   },
   {
     method: "get",
     path: "/api/explore/fdw",
     access: "user",
-    handler: async (_req, res, user) => {
-      res.json(await describeFdw(user));
+    handler: async (c, user) => {
+      return c.json(await describeFdw(user));
     },
   },
   {
     method: "post",
     path: "/api/explore/fdw-query",
     access: "user",
-    handler: async (req, res, user) => {
-      const { sql, offset } = parseRequest(runQueryRequest, req.body);
-      res.json(await runFdwQuery(sql, user, offset));
+    handler: async (c, user) => {
+      const { sql, offset } = parseRequest(runQueryRequest, await readBody(c));
+      return c.json(await runFdwQuery(sql, user, offset));
     },
   },
 ];

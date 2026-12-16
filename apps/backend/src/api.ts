@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { createApp } from "./app";
+import { createApp, serve } from "./app";
 import { readEnv } from "./env";
 import { checkFdw } from "./fdw";
 import { startJobs, stopJobs } from "./jobs";
@@ -28,12 +28,11 @@ export async function start(webFiles?: WebFiles): Promise<void> {
   if (!fdw.ok) console.warn(`fdw queries are off: ${fdw.error}`);
   await startJobs(jobs);
   const app = createApp({ web: files ? await serveWeb(files) : undefined });
-  const server = app.listen(env.PORT, () => {
-    console.log(`pg_select1 listening on http://localhost:${env.PORT}`);
-  });
+  const server = serve(app, env.PORT);
+  console.log(`pg_select1 listening on http://localhost:${server.port}`);
 
   const shutdown = async () => {
-    server.close();
+    void server.stop();
     await stopJobs();
     process.exit(0);
   };

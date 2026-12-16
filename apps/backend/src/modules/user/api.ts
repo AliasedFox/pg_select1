@@ -1,7 +1,7 @@
 import { inviteUserRequest, updateMeRequest, updateUserRequest } from "@pg_select1/shared";
 import { z } from "zod";
 
-import { type Endpoint, parseRequest } from "../../endpoint";
+import { type Endpoint, parseRequest, readBody } from "../../endpoint";
 import {
   createSetPasswordLink,
   deleteUser,
@@ -23,62 +23,62 @@ export const endpoints: Endpoint[] = [
     method: "get",
     path: "/api/me",
     access: "user",
-    handler: (_req, res, user) => {
-      res.json(user);
+    handler: (c, user) => {
+      return c.json(user);
     },
   },
   {
     method: "patch",
     path: "/api/me",
     access: "user",
-    handler: async (req, res, user) => {
-      res.json(await updateMe(user.id, parseRequest(updateMeRequest, req.body)));
+    handler: async (c, user) => {
+      return c.json(await updateMe(user.id, parseRequest(updateMeRequest, await readBody(c))));
     },
   },
   {
     method: "get",
     path: "/api/users",
     access: "admin",
-    handler: async (_req, res) => {
-      res.json({ users: await listUsers() });
+    handler: async (c) => {
+      return c.json({ users: await listUsers() });
     },
   },
   {
     method: "post",
     path: "/api/users",
     access: "admin",
-    handler: async (req, res) => {
-      const invite = parseRequest(inviteUserRequest, req.body);
-      res.status(201).json(await inviteUser(invite));
+    handler: async (c) => {
+      const invite = parseRequest(inviteUserRequest, await readBody(c));
+      return c.json(await inviteUser(invite), 201);
     },
   },
   {
     method: "patch",
     path: "/api/users/:id",
     access: "admin",
-    handler: async (req, res) => {
-      const { id } = parseRequest(userParams, req.params);
-      const changes = parseRequest(updateUserRequest, req.body);
-      res.json(await updateUser(id, changes));
+    handler: async (c) => {
+      const { id } = parseRequest(userParams, c.req.param());
+      const changes = parseRequest(updateUserRequest, await readBody(c));
+      return c.json(await updateUser(id, changes));
     },
   },
   {
     method: "delete",
     path: "/api/users/:id",
     access: "admin",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(userParams, req.params);
+    handler: async (c, user) => {
+      const { id } = parseRequest(userParams, c.req.param());
       await deleteUser(id, user.id);
-      res.status(204).end();
+      return c.body(null, 204);
     },
   },
   {
     method: "post",
     path: "/api/users/:id/set-password-link",
     access: "admin",
-    handler: async (req, res) => {
-      const { id } = parseRequest(userParams, req.params);
-      res.json(await createSetPasswordLink(id));
+    handler: async (c) => {
+      const { id } = parseRequest(userParams, c.req.param());
+      return c.json(await createSetPasswordLink(id));
     },
   },
 ];

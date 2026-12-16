@@ -1,14 +1,9 @@
 import type { Role } from "@pg_select1/shared";
 
-import { createApp } from "../src/app";
+import { createApp, serve } from "../src/app";
 import { createSetPasswordLink, inviteUser } from "../src/modules/user/service";
 
-const server = createApp().listen(0);
-const address = server.address();
-if (address === null || typeof address === "string") {
-  throw new Error("The test API isn't listening on a TCP port");
-}
-const { port } = address;
+const { port } = serve(createApp(), 0);
 
 /**
  * Sends a request to the API under test, the whole app as it runs in production, over HTTP.
