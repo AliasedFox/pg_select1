@@ -124,6 +124,28 @@ starting with `pg_`. pgweb browses pg_select1's own database until pg_select1
 can do it itself, then it goes. `bun run check` runs the typecheck, linter,
 format check and tests.
 
+## Use it from an AI client (MCP)
+
+pg_select1 is an [MCP](https://modelcontextprotocol.io) server at `/api/mcp`,
+so Claude Code, Cursor and other MCP clients can use it as you. Its tools see
+what you see in the web app. For now there's one, `list_connections`.
+
+It signs in with your session: copy the `better-auth.session_token` cookie's
+value from your browser's dev tools while you're signed in to pg_select1, then
+add the server. For Claude Code:
+
+```sh
+claude mcp add --transport http pg_select1 http://localhost:3100/api/mcp \
+  --header "Cookie: better-auth.session_token=<value>"
+```
+
+On a server over HTTPS, use its address, and the cookie is named
+`__Secure-better-auth.session_token`. Give each pg_select1 you add a name of
+its own, e.g. `select1-test`, with `--scope user` to have it in every project.
+The cookie works until you sign out, reset your password or don't use
+pg_select1 for 7 days; then copy it again. It's as good as your password, so
+keep it out of files you commit.
+
 ## Contributing
 
 Contributions, ideas, and bug reports are welcome — open an issue or a pull

@@ -15,6 +15,7 @@
     "build:binary": "bun scripts/compile.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@pg_select1/shared": "workspace:*",
     "@prisma/cli-engine": "0.10.0",
     "@prisma/orm-postgres": "8.0.0-rc.24",
