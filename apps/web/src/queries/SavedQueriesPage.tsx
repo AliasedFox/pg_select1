@@ -1,5 +1,5 @@
 import type { Me, QueryScope, SavedQuery } from "@pg_select1/shared";
-import { FolderPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
+import { FileCodeIcon, FolderPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
@@ -117,24 +117,31 @@ function SavedQueriesTable({
               className={cn(entry.fresh && "animate-fade-in")}
             >
               <TableCell className="break-words whitespace-normal">
-                <div style={indentOf(entry.depth)}>
-                  <a
-                    href={explorePathOf(query)}
-                    // So dragging it drags its row into a folder.
-                    draggable={false}
-                    className="font-medium underline-offset-4 hover:underline"
-                    onClick={(event: MouseEvent) => {
-                      event.preventDefault();
-                      navigate(explorePathOf(query));
-                    }}
-                  >
-                    {query.name}
-                  </a>
-                  {query.description && (
-                    <p className="line-clamp-2 text-xs text-muted-foreground">
-                      {query.description}
-                    </p>
-                  )}
+                <div style={indentOf(entry.depth)} className="flex items-start gap-1.5">
+                  {/* Past where a folder's chevron is, so it lines up with folders' icons. */}
+                  <FileCodeIcon
+                    aria-hidden
+                    className="mt-0.5 ml-5.5 size-4 shrink-0 text-muted-foreground"
+                  />
+                  <div className="min-w-0">
+                    <a
+                      href={explorePathOf(query)}
+                      // So dragging it drags its row into a folder.
+                      draggable={false}
+                      className="font-medium underline-offset-4 hover:underline"
+                      onClick={(event: MouseEvent) => {
+                        event.preventDefault();
+                        navigate(explorePathOf(query));
+                      }}
+                    >
+                      {query.name}
+                    </a>
+                    {query.description && (
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        {query.description}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </TableCell>
               <TableCell className="font-mono text-xs text-muted-foreground">
