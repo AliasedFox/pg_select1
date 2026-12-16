@@ -3,20 +3,23 @@ import {
   checkFdwHasNoConnection,
   checkSavedQueryPlace,
   createDashboardRequest,
+  createFolderRequest,
   dashboard,
-  dashboardList,
+  dashboardSummary,
   explorableConnectionList,
+  type Folder,
+  folder,
   queryResult,
   runQueryRequest,
   savedQuery,
   savedQueryChanges,
   savedQueryFields,
-  savedQueryList,
   tableStructure,
   TABLE_PAGE_SIZE,
   targetSchemaList,
   targetTablePage,
   updateDashboardRequest,
+  updateFolderRequest,
 } from "@pg_select1/shared";
 import { z } from "zod";
 
@@ -33,6 +36,7 @@ import {
 } from "../dashboard/service";
 import { findTables, listSchemas } from "../explore/catalog";
 import { describeTable } from "../explore/service";
+import { createFolder, deleteFolder, listFolders, updateFolder } from "../folder/service";
 import {
   createSavedQuery,
   getSavedQuery,
@@ -55,7 +59,36 @@ const dashboardFields =
   "admins can share one). `refreshMinutes` is how often it runs its queries again while it's " +
   "open: 3, 5, 10, 15, 30 or 60, or null for only when asked. `items` is what's on it, first " +
   "one first: each a saved query, `{ savedQueryId }`, or a title over the queries after it, " +
-  "`{ title }`; each query at most once, 50 items at most.";
+  "`{ title }`; each query at most once, 50 items at most. `folderId` is the folder of " +
+  "dashboards it's in, of its scope, from list_folders.";
+
+const folderId = z
+  .uuid({ message: "There's no such folder" })
+  .describe("The folder's id, from list_folders");
+
+// The folder a saved query or dashboard goes in, as the tools that make and change one take it.
+const folderToPutIn = folderId
+  .nullable()
+  .describe(
+    "The folder to put it in, from list_folders: one of its kind and scope that you can " +
+      "change, or null for the top",
+  );
+
+// The folder a saved query or dashboard is in, by name, beside its `folderId`.
+const folderPath = z
+  .string()
+  .nullable()
+  .describe(
+    "The folder it's in, by its name after those of the folders it's in, like " +
+      "`Reports / Chat`; null at the top",
+  );
+
+const locatedSavedQuery = savedQuery.extend({ folderPath });
+const locatedDashboard = dashboard.extend({ folderPath });
+
+const folderWithPath = folder.extend({
+  path: z.string().describe("Its name after those of the folders it's in, like `Reports / Chat`"),
+});
 
 const savedQueryId = z
   .uuid({ message: "There's no such saved query" })
@@ -93,6 +126,33 @@ function answer<T extends Record<string, unknown>>(result: T) {
   };
 }
 
+// Each of `folders` by id, with its path: its name after those of the folders it's in.
+function folderPaths(folders: Folder[]): Map<string, string> {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const paths = new Map<string, string>();
+  for (const f of folders) {
+    const names: string[] = [];
+    const seen = new Set<string>();
+    // A loop, which only a hand-written row would make, ends the climb.
+    for (let at: Folder | undefined = f; at && !seen.has(at.id);) {
+      seen.add(at.id);
+      names.unshift(at.name);
+      at = at.parentId === null ? undefined : byId.get(at.parentId);
+    }
+    paths.set(f.id, names.join(" / "));
+  }
+  return paths;
+}
+
+// `item` with the path of its folder. Its folder is always one its viewer sees, being of its
+// scope and, when personal, its owner's.
+function located<T extends { folderId: string | null }>(item: T, paths: Map<string, string>) {
+  return {
+    ...item,
+    folderPath: item.folderId === null ? null : (paths.get(item.folderId) ?? null),
+  };
+}
+
 /**
  * Builds pg_select1's MCP server for one signed-in user, with the tools an AI client can call on
  * their behalf. Each tool sees only what `user` could see in the web app, and changes only what
@@ -104,6 +164,12 @@ function answer<T extends Record<string, unknown>>(result: T) {
  */
 export function createMcpServer(user: SessionUser): McpServer {
   const server = new McpServer({ name: "pg_select1", version: packageJson.version });
+
+  // A saved query or dashboard the user sees, with the path of its folder.
+  async function withFolder<T extends { folderId: string | null }>(item: Promise<T>) {
+    const [found, folders] = await Promise.all([item, listFolders(user)]);
+    return located(found, folderPaths(folders));
+  }
 
   server.registerTool(
     "list_connections",
@@ -123,11 +189,16 @@ export function createMcpServer(user: SessionUser): McpServer {
       title: "List dashboards",
       description:
         "Lists the dashboards in pg_select1 that you see, by name: every global one and your " +
-        "personal ones, each with how many queries are on it and whether you can change it.",
-      outputSchema: dashboardList,
+        "personal ones, each with how many queries are on it, the folder it's in and whether " +
+        "you can change it.",
+      outputSchema: z.object({ dashboards: z.array(dashboardSummary.extend({ folderPath })) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => answer({ dashboards: await listDashboards(user) }),
+    async () => {
+      const [dashboards, folders] = await Promise.all([listDashboards(user), listFolders(user)]);
+      const paths = folderPaths(folders);
+      return answer({ dashboards: dashboards.map((d) => located(d, paths)) });
+    },
   );
 
   server.registerTool(
@@ -138,10 +209,10 @@ export function createMcpServer(user: SessionUser): McpServer {
         "Answers one dashboard with what's on it, in order: saved queries, with their SQL, and " +
         "titles. A query's `savedQuery` is null when it's someone else's personal query.",
       inputSchema: z.object({ id: dashboardId }),
-      outputSchema: dashboard,
+      outputSchema: locatedDashboard,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ id }) => answer(await getDashboard(id, user)),
+    async ({ id }) => answer(await withFolder(getDashboard(id, user))),
   );
 
   server.registerTool(
@@ -149,12 +220,11 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "Create dashboard",
       description: `Makes a dashboard, personal unless \`scope\` says global. ${dashboardFields}`,
-      inputSchema: createDashboardRequest.omit({ folderId: true }),
-      outputSchema: dashboard,
+      inputSchema: createDashboardRequest.extend({ folderId: folderToPutIn.default(null) }),
+      outputSchema: locatedDashboard,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    // Folders are for the web app, so a dashboard made here starts at the top.
-    async (input) => answer(await createDashboard({ ...input, folderId: null }, user)),
+    async (input) => answer(await withFolder(createDashboard(input, user))),
   );
 
   server.registerTool(
@@ -164,10 +234,14 @@ export function createMcpServer(user: SessionUser): McpServer {
       description:
         "Changes the fields given of a dashboard you can change. `items`, when given, replaces " +
         "everything on it, so send the whole list, from get_dashboard, to add, remove or move " +
-        "one. A null or blank `description` removes it. Only its owner can change its `scope`. " +
+        "one. A null or blank `description` removes it. Only its owner can change its `scope`, " +
+        "which takes it out of its folder unless `folderId` gives one of its new scope. " +
         dashboardFields,
-      inputSchema: updateDashboardRequest.omit({ folderId: true }).extend({ id: dashboardId }),
-      outputSchema: dashboard,
+      inputSchema: updateDashboardRequest.extend({
+        id: dashboardId,
+        folderId: folderToPutIn.optional(),
+      }),
+      outputSchema: locatedDashboard,
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -175,7 +249,7 @@ export function createMcpServer(user: SessionUser): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ id, ...changes }) => answer(await updateDashboard(id, changes, user)),
+    async ({ id, ...changes }) => answer(await withFolder(updateDashboard(id, changes, user))),
   );
 
   server.registerTool(
@@ -199,16 +273,109 @@ export function createMcpServer(user: SessionUser): McpServer {
   );
 
   server.registerTool(
+    "list_folders",
+    {
+      title: "List folders",
+      description:
+        "Lists the folders in pg_select1 that you see, by name: every global one and your " +
+        "personal ones. Each holds saved queries (`kind` `query`) or dashboards (`dashboard`) " +
+        "of its own `scope` only, and folders of the same kind and scope; `parentId` is the " +
+        "folder it's in, null at the top, and `path` its name after theirs. `canEdit` is " +
+        "whether you can rename, move or delete it and put things in it.",
+      outputSchema: z.object({ folders: z.array(folderWithPath) }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const folders = await listFolders(user);
+      const paths = folderPaths(folders);
+      return answer({ folders: folders.map((f) => ({ ...f, path: paths.get(f.id) ?? f.name })) });
+    },
+  );
+
+  server.registerTool(
+    "create_folder",
+    {
+      title: "Create folder",
+      description:
+        "Makes a folder of saved queries (`kind` `query`) or of dashboards (`dashboard`), at " +
+        "the top or in `parentId`, a folder of the same kind and scope from list_folders. " +
+        "`scope` is `personal`, for your own queries or dashboards, or `global`, for those " +
+        "shared with everyone, which only editors and admins can make; it can't change " +
+        "afterwards. The queries you save here are personal, so they go in personal folders.",
+      inputSchema: createFolderRequest.extend({
+        parentId: folderToPutIn
+          .default(null)
+          .describe("The folder to make it in, from list_folders, or null for the top"),
+      }),
+      outputSchema: folder,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async (input) => answer(await createFolder(input, user)),
+  );
+
+  server.registerTool(
+    "update_folder",
+    {
+      title: "Update folder",
+      description:
+        "Renames a folder you can change, or moves it, with everything in it, into another " +
+        "folder of the same kind and scope, not inside itself, or to the top with a null " +
+        "`parentId`. Its kind and scope never change.",
+      inputSchema: updateFolderRequest.extend({
+        id: folderId,
+        parentId: folderToPutIn
+          .optional()
+          .describe("The folder to move it into, from list_folders, or null for the top"),
+      }),
+      outputSchema: folder,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ id, ...changes }) => answer(await updateFolder(id, changes, user)),
+  );
+
+  server.registerTool(
+    "delete_folder",
+    {
+      title: "Delete folder",
+      description:
+        "Deletes a folder you can change, once it's empty: move its folders, queries or " +
+        "dashboards out first, with update_folder, update_saved_query or update_dashboard.",
+      inputSchema: z.object({ id: folderId }),
+      outputSchema: z.object({ deleted: z.string() }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ id }) => {
+      await deleteFolder(id, user);
+      return answer({ deleted: id });
+    },
+  );
+
+  server.registerTool(
     "list_saved_queries",
     {
       title: "List saved queries",
       description:
         "Lists the saved queries in pg_select1 that you see, by name: every global one and your " +
-        "personal ones, each with its SQL, where it runs and whether you can change it.",
-      outputSchema: savedQueryList,
+        "personal ones, each with its SQL, where it runs, the folder it's in and whether you " +
+        "can change it.",
+      outputSchema: z.object({ savedQueries: z.array(locatedSavedQuery) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => answer({ savedQueries: await listSavedQueries(user) }),
+    async () => {
+      const [queries, folders] = await Promise.all([listSavedQueries(user), listFolders(user)]);
+      const paths = folderPaths(folders);
+      return answer({ savedQueries: queries.map((q) => located(q, paths)) });
+    },
   );
 
   server.registerTool(
@@ -216,12 +383,13 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "Get saved query",
       description:
-        "Answers one saved query: its SQL, where it runs, how its result is shown and who sees it.",
+        "Answers one saved query: its SQL, where it runs, how its result is shown, who sees " +
+        "it and the folder it's in.",
       inputSchema: z.object({ id: savedQueryId }),
-      outputSchema: savedQuery,
+      outputSchema: locatedSavedQuery,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ id }) => answer(await getSavedQuery(id, user)),
+    async ({ id }) => answer(await withFolder(getSavedQuery(id, user))),
   );
 
   server.registerTool(
@@ -230,15 +398,18 @@ export function createMcpServer(user: SessionUser): McpServer {
       title: "Create saved query",
       description:
         "Saves a query, personal: only you see it, until you share it from the web app. It " +
-        "isn't run, so one that fails is saved as it is. " +
+        "isn't run, so one that fails is saved as it is. `folderId` puts it in one of your " +
+        "personal folders of queries. " +
         `${savedQueryCheck} ${savedQueryFieldsHelp}`,
       // Personal only: sharing one with everyone is for the user to do, in the web app.
-      inputSchema: checkSavedQueryPlace(savedQueryFields.omit({ scope: true })),
-      outputSchema: savedQuery,
+      inputSchema: checkSavedQueryPlace(
+        savedQueryFields.omit({ scope: true }).extend({ folderId: folderToPutIn.default(null) }),
+      ),
+      outputSchema: locatedSavedQuery,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (input) =>
-      answer(await createSavedQuery({ ...input, scope: "personal", folderId: null }, user)),
+      answer(await withFolder(createSavedQuery({ ...input, scope: "personal" }, user))),
   );
 
   server.registerTool(
@@ -249,12 +420,15 @@ export function createMcpServer(user: SessionUser): McpServer {
         "Changes the fields given of a saved query you can change, but not who sees it, which " +
         "is for the web app. A null or blank `description` removes it. Setting `fdw` takes it " +
         "off its connection; unsetting it takes a `connectionId`. After changing its SQL, where " +
-        "it runs or its `display`, check it again with run_saved_query. " +
+        "it runs or its `display`, check it again with run_saved_query. `folderId` moves it " +
+        "into a folder of queries of its scope, or to the top with null. " +
         savedQueryFieldsHelp,
       inputSchema: checkFdwHasNoConnection(
-        savedQueryChanges.omit({ scope: true }).extend({ id: savedQueryId }),
+        savedQueryChanges
+          .omit({ scope: true })
+          .extend({ id: savedQueryId, folderId: folderToPutIn.optional() }),
       ),
-      outputSchema: savedQuery,
+      outputSchema: locatedSavedQuery,
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -262,7 +436,7 @@ export function createMcpServer(user: SessionUser): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ id, ...changes }) => answer(await updateSavedQuery(id, changes, user)),
+    async ({ id, ...changes }) => answer(await withFolder(updateSavedQuery(id, changes, user))),
   );
 
   server.registerTool(
