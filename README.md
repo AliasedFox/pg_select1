@@ -131,11 +131,13 @@ so Claude Code, Cursor and other MCP clients can use it as you. Its tools see
 what you see in the web app, and change only what you could change there:
 `list_connections`; `list_schemas`, `list_tables`, `describe_table` and
 `check_fdw`, to write SQL on what's there; `list_dashboards`, `get_dashboard`,
-`create_dashboard`, `update_dashboard` and `delete_dashboard`; and
-`list_saved_queries`, `get_saved_query`, `create_saved_query` and
-`update_saved_query`, which save queries as personal ones, for you to share
-from the web app, and `run_saved_query`, which runs one, read-only, to check
-it. There's no tool to run SQL that isn't saved.
+`create_dashboard`, `update_dashboard` and `delete_dashboard`;
+`list_folders`, `create_folder`, `update_folder` and `delete_folder`, to sort
+queries and dashboards into folders, which the tools that list, make and
+change them name; and `list_saved_queries`, `get_saved_query`,
+`create_saved_query` and `update_saved_query`, which save queries as personal
+ones, for you to share from the web app, and `run_saved_query`, which runs
+one, read-only, to check it. There's no tool to run SQL that isn't saved.
 
 It signs in with your session: copy the `better-auth.session_token` cookie's
 value from your browser's dev tools while you're signed in to pg_select1, then
