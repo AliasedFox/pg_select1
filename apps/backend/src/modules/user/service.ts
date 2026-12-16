@@ -15,7 +15,7 @@ import { auth, SET_PASSWORD_LINK_DAYS } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { readEnv } from "../../env";
-import { dashboards, savedQueries, users, verifications } from "../../schema";
+import { dashboards, folders, savedQueries, users, verifications } from "../../schema";
 
 const { PG_SELECT1_URL } = readEnv();
 
@@ -191,13 +191,15 @@ export async function deleteUser(id: string, actingUserId: string): Promise<void
 
   await db.transaction(async (tx) => {
     await tx.delete(verifications).where(eq(verifications.value, id));
-    // Their personal queries and dashboards go with them; their global ones stay, with no owner.
+    // Their personal queries, dashboards and folders go with them; their global ones stay, with
+    // no owner.
     await tx
       .delete(dashboards)
       .where(and(eq(dashboards.ownerId, id), eq(dashboards.scope, "personal")));
     await tx
       .delete(savedQueries)
       .where(and(eq(savedQueries.ownerId, id), eq(savedQueries.scope, "personal")));
+    await tx.delete(folders).where(and(eq(folders.ownerId, id), eq(folders.scope, "personal")));
     // Sessions and accounts go with it, by their foreign keys' `ON DELETE CASCADE`.
     await tx.delete(users).where(eq(users.id, id));
   });

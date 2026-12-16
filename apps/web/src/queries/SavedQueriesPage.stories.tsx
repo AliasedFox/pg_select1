@@ -2,7 +2,8 @@ import { http, HttpResponse } from "msw";
 import { fn } from "storybook/test";
 
 import preview from "../../.storybook/preview";
-import { admin, multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
+import { admin, folders, multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
+import { OPEN_FOLDERS_STORAGE_KEY } from "../folders/useFolders";
 import { SavedQueriesPage } from "./SavedQueriesPage";
 import { SaveQueryDialog } from "./SavedQueryDialogs";
 
@@ -16,7 +17,30 @@ export const Default = meta.story();
 
 export const Empty = meta.story({
   beforeEach({ msw }) {
-    msw.use(http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries: [] })));
+    msw.use(
+      http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries: [] })),
+      http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
+    );
+  },
+});
+
+// Unpaid invoices in Finance, open, with Month end in it too.
+export const InFolders = meta.story({
+  beforeEach({ msw }) {
+    const [finance] = folders;
+    localStorage.setItem(OPEN_FOLDERS_STORAGE_KEY, JSON.stringify([finance?.id]));
+    msw.use(
+      http.get("/api/saved-queries", () =>
+        HttpResponse.json({
+          savedQueries: savedQueries.map((q) =>
+            q.name === "Unpaid invoices" ? { ...q, folderId: finance?.id ?? null } : q,
+          ),
+        }),
+      ),
+    );
+    return () => {
+      localStorage.removeItem(OPEN_FOLDERS_STORAGE_KEY);
+    };
   },
 });
 

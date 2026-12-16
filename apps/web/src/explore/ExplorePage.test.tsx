@@ -785,6 +785,7 @@ test("saves the SQL as a personal query on the database picked, and keeps it ope
     fdw: false,
     connectionId: shop?.id,
     display: { type: "table" },
+    folderId: null,
   });
   expect(screen.getByText("Saved.")).toBeDefined();
   // Nothing has changed since.

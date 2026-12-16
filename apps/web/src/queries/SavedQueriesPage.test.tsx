@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
-import { multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
+import { folders, multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -74,7 +74,10 @@ test("says how each query's result is shown", async () => {
 });
 
 test("says so when there are none", async () => {
-  server.use(http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries: [] })));
+  server.use(
+    http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries: [] })),
+    http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
+  );
   renderApp("/queries");
 
   expect(await screen.findByText(/No saved queries yet/)).toBeDefined();
@@ -84,6 +87,9 @@ test("says so when there are no personal ones", async () => {
   server.use(
     http.get("/api/saved-queries", () =>
       HttpResponse.json({ savedQueries: savedQueries.filter((q) => q.scope === "global") }),
+    ),
+    http.get("/api/folders", () =>
+      HttpResponse.json({ folders: folders.filter((f) => f.scope === "global") }),
     ),
   );
   renderApp("/queries");

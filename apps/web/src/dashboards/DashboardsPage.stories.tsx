@@ -2,7 +2,8 @@ import { http, HttpResponse } from "msw";
 import { fn } from "storybook/test";
 
 import preview from "../../.storybook/preview";
-import { admin, dashboardSummaries, viewer } from "../../test/fixtures";
+import { admin, dashboardSummaries, folders, viewer } from "../../test/fixtures";
+import { OPEN_FOLDERS_STORAGE_KEY } from "../folders/useFolders";
 import { NewDashboardDialog } from "./DashboardDialogs";
 import { DashboardsPage } from "./DashboardsPage";
 
@@ -16,7 +17,29 @@ export const Default = meta.story();
 
 export const Empty = meta.story({
   beforeEach({ msw }) {
-    msw.use(http.get("/api/dashboards", () => HttpResponse.json({ dashboards: [] })));
+    msw.use(
+      http.get("/api/dashboards", () => HttpResponse.json({ dashboards: [] })),
+      http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
+    );
+  },
+});
+
+// Shop overview in the Teams folder, open.
+export const InFolders = meta.story({
+  beforeEach({ msw }) {
+    localStorage.setItem(OPEN_FOLDERS_STORAGE_KEY, JSON.stringify([folders[3]?.id]));
+    msw.use(
+      http.get("/api/dashboards", () =>
+        HttpResponse.json({
+          dashboards: dashboardSummaries.map((d) =>
+            d.scope === "global" ? { ...d, folderId: folders[3]?.id ?? null } : d,
+          ),
+        }),
+      ),
+    );
+    return () => {
+      localStorage.removeItem(OPEN_FOLDERS_STORAGE_KEY);
+    };
   },
 });
 

@@ -4,6 +4,7 @@ import { endpoints as connection } from "./connection/api";
 import { endpoints as dashboard } from "./dashboard/api";
 import { endpoints as explore } from "./explore/api";
 import { refreshCatalogsJob } from "./explore/catalog";
+import { endpoints as folder } from "./folder/api";
 import { endpoints as health } from "./health/api";
 import { endpoints as mcp } from "./mcp/api";
 import { endpoints as query } from "./query/api";
@@ -16,6 +17,7 @@ export const endpoints: Endpoint[] = [
   ...user,
   ...connection,
   ...explore,
+  ...folder,
   ...query,
   ...dashboard,
   ...settings,

@@ -29,7 +29,10 @@ test("lists personal dashboards, then global ones", async () => {
 });
 
 test("says so when there are none", async () => {
-  server.use(http.get("/api/dashboards", () => HttpResponse.json({ dashboards: [] })));
+  server.use(
+    http.get("/api/dashboards", () => HttpResponse.json({ dashboards: [] })),
+    http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
+  );
   renderApp("/dashboards");
 
   expect(await screen.findByText(/No dashboards yet/)).toBeDefined();
@@ -64,6 +67,7 @@ test("makes a dashboard with a title and description, and opens it", async () =>
     scope: "personal",
     refreshMinutes: null,
     items: [],
+    folderId: null,
   });
 });
 

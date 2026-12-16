@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { Client } from "pg";
 
@@ -6,6 +8,18 @@ import { migrateDatabase } from "./migrate";
 
 // The contract Prisma's last migration left, which a database must be at to be taken over.
 const LAST_PRISMA_CONTRACT = "d99cfff486217d7bf81a6cf231ba09f535d9c4d899ae3d99fdda64681216422d";
+
+const MIGRATIONS_DIR = resolve(import.meta.dir, "../migrations");
+
+// Every migration's folder, first one first.
+const migrationNames = readdirSync(MIGRATIONS_DIR).sort();
+
+// The first migration alone, as Prisma's last left the schema, embedded as an executable has it.
+const baseline = {
+  [migrationNames[0]!]: await Bun.file(
+    resolve(MIGRATIONS_DIR, migrationNames[0]!, "migration.sql"),
+  ).text(),
+};
 
 const made: string[] = [];
 
@@ -32,7 +46,7 @@ async function makeDatabase(): Promise<string> {
 // Makes a database migrated by Drizzle look as Prisma left it: its indexes and checks named with
 // Prisma's hash, Prisma's marker, and no Drizzle bookkeeping.
 async function makePrismaLike(url: string, contract = LAST_PRISMA_CONTRACT): Promise<void> {
-  await migrateDatabase(undefined, url);
+  await migrateDatabase(baseline, url);
   await withClient(url, async (c) => {
     const indexes = await c.query<{ name: string }>(
       "SELECT indexname AS name FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%\\_idx'",
@@ -95,7 +109,7 @@ describe("migrateDatabase", () => {
     const applied = await withClient(url, (c) =>
       c.query<{ name: string }>("SELECT name FROM drizzle.__drizzle_migrations"),
     );
-    expect(applied.rows).toHaveLength(1);
+    expect(applied.rows).toHaveLength(migrationNames.length);
     expect(await namesOf(url)).toContain("saved_queries_fdw_no_connection");
   });
 
@@ -117,12 +131,12 @@ describe("migrateDatabase", () => {
     expect(await schemasOf(url)).toEqual(["drizzle"]);
     const users = await withClient(url, (c) => c.query("SELECT email FROM users"));
     expect(users.rows).toEqual([{ email: "ada@example.com" }]);
-    // Taken over once: the next start finds the first migration applied.
+    // Taken over once: the next start finds every migration applied.
     await migrateDatabase(undefined, url);
     const applied = await withClient(url, (c) =>
       c.query("SELECT name FROM drizzle.__drizzle_migrations"),
     );
-    expect(applied.rows).toHaveLength(1);
+    expect(applied.rows).toHaveLength(migrationNames.length);
   });
 
   test("refuses a database Prisma left at an earlier contract, changing nothing", async () => {
