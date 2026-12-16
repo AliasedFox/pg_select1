@@ -4,28 +4,24 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/api.ts",
+    "dev": "bun --watch src/cli.ts serve",
     "start": "bun src/cli.ts",
     "user:add": "bun src/cli.ts user add",
     "typecheck": "tsc",
     "test": "bun test",
-    "db:emit": "DO_NOT_TRACK=1 bun --bun prisma contract emit",
-    "db:plan": "DO_NOT_TRACK=1 bun --bun prisma migration plan --name",
-    "db:migrate": "DO_NOT_TRACK=1 bun --bun prisma db migrate",
+    "db:generate": "bun --bun drizzle-kit generate --name",
+    "db:migrate": "bun src/cli.ts migrate",
     "build:binary": "bun scripts/compile.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@pg_select1/shared": "workspace:*",
-    "@prisma/cli-engine": "0.10.0",
-    "@prisma/orm-postgres": "8.0.0-rc.24",
     "better-auth": "^1.7.25",
-    "dotenv": "^18.0.10",
+    "drizzle-orm": "1.0.0-rc.6",
     "express": "^5.3.0",
     "pg": "^8.23.1",
     "pg-boss": "^12.38.2",
     "pg-cursor": "^2.22.1",
-    "prisma": "8.0.0-rc.34",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -34,6 +30,7 @@
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
     "@types/pg-cursor": "^2.7.2",
+    "drizzle-kit": "1.0.0-rc.6",
     "testcontainers": "^12.2.1"
   }
 }

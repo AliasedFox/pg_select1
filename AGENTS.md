@@ -7,7 +7,7 @@ Instructions for AI coding agents in this repo. `CLAUDE.md` only imports this fi
 pg_select1 is an open-source explorer and alerting tool for PostgreSQL databases that people run themselves, on a laptop against their local database or on a server against production.
 
 - **Postgres only.** pg_select1 explores and alerts on PostgreSQL databases and nothing else. Don't add support for another database.
-- **One connection direct, fdw on all of them.** pg_select1's own database holds its users, connections, saved queries and alerts, and Prisma owns its `public` schema. Target databases are the ones people explore and alert on. A query runs directly on the connection picked, with `pg`, unless its **fdw** flag is set: then it runs on every connection at once, in the `pg_select1_fdw` database as `select1_query`, on postgres_fdw foreign tables written `<connection>__<schema>.<table>`. Never put foreign tables in pg_select1's own database. Never use Prisma on a target, and never migrate one. `docs/queries.md` has the design.
+- **One connection direct, fdw on all of them.** pg_select1's own database holds its users, connections, saved queries and alerts, and Drizzle's schema owns its `public` schema. Target databases are the ones people explore and alert on. A query runs directly on the connection picked, with `pg`, unless its **fdw** flag is set: then it runs on every connection at once, in the `pg_select1_fdw` database as `select1_query`, on postgres_fdw foreign tables written `<connection>__<schema>.<table>`. Never put foreign tables in pg_select1's own database. Never use Drizzle on a target, and never migrate one. `docs/queries.md` has the design.
 - **Safe by default on target databases.** Connections are read-only unless explicitly marked writable. On both paths, queries run in `READ ONLY` transactions with a `statement_timeout`, which is what stops a long one, and a row cap. Across connections they also run as the `select1_query` role, which can't read pg_select1's own tables. Don't add a way around these unless asked.
 - **Credentials stay secret.** Connection passwords and strings are encrypted at rest in pg_select1's tables, decrypted only in the API's memory to open a connection's pool, never logged, and never sent back to the browser. The only plain copy is a connection's postgres_fdw user mapping in `pg_select1_fdw`: never grant `select1_query` `USAGE` on a foreign server, which would let it read it.
 - **Alerts notify on change.** An alert notifies when it goes from ok to triggered and again when it resolves, not on every run. Channels are Slack and webhooks; there's no email.
@@ -20,7 +20,7 @@ pg_select1 is an open-source explorer and alerting tool for PostgreSQL databases
 TypeScript on Bun, as runtime and package manager: `bun install`, `bun add`, `bun run`, never npm, yarn or pnpm; commit `bun.lock`.
 
 - Frontend: React with Vite, Tailwind CSS v4 and shadcn/ui, CodeMirror for the SQL editor, TanStack Table and Virtual for results
-- Backend: Express, Zod, Prisma 8 (release candidate for now) on PostgreSQL, `pg` for target databases, postgres_fdw (optional) for fdw queries across them, pg-boss for background jobs, Better Auth for sign-in
+- Backend: Express, Zod, Drizzle ORM 1.0 (release candidate for now) on PostgreSQL, `pg` for target databases, postgres_fdw (optional) for fdw queries across them, pg-boss for background jobs, Better Auth for sign-in
 - Shipping: one process serves the API and the web app, as a Docker image and as `bun build --compile` executables
 
 `docs/stack.md` has the full list and where each lives.
@@ -40,13 +40,13 @@ Run from the repo root unless noted.
 | `bun run build`        | Builds the web app into `apps/web/dist`                                                     |
 | `bun run build:binary` | Builds the web app, then `apps/backend/dist/pg_select1`, one executable with it embedded    |
 
-In `apps/backend`: `bun run db:emit`, `bun run db:plan <name>`, `bun run db:migrate` (Prisma, see below). In `apps/web`: `bun run storybook`.
+In `apps/backend`: `bun run db:generate <name>`, `bun run db:migrate` (Drizzle, see below). In `apps/web`: `bun run storybook`.
 
 Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026, pgweb 8091.
 
 - pgweb (http://localhost:8091) is temporary: it browses pg_select1's own database until pg_select1's explorer can, then it goes. Don't build on it.
 
-- Run the Prisma CLI with `bun --bun prisma ...` (the `db:*` scripts do), since the contract is TypeScript, and with `DO_NOT_TRACK=1` to keep its telemetry off.
+- Run drizzle-kit with `bun --bun drizzle-kit ...` (`db:generate` does), so it loads the TypeScript schema with Bun.
 - Backend tests start their own Postgres with Testcontainers (`apps/backend/test/setup.ts`), so Docker must be running. Tests of fdw queries put the target databases on a Docker network shared with pg_select1's, since postgres_fdw connects from inside its container. Drive the API through `request()` from `test/api.ts`.
 - Web tests render the whole app with `renderApp(path)` from `apps/web/test/render.tsx`, against the fake API in `test/fixtures.ts`, which Storybook uses too. Override a route with `server.use()` in a test and `msw.use()` in a story's `beforeEach`.
 - To see a component or page in a browser, open its story in Storybook: `http://localhost:6026/?path=/story/<id>`, e.g. `explore-explorepage--one-database`. It runs on the fake API, so there's no signing in, and its toolbar switches the theme and the platform (⌘ on a Mac, Ctrl on Windows). Don't open a story's `iframe.html` by itself or go through the app for this; add a story when there's none for what you need to see.
@@ -60,11 +60,12 @@ Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026, pgweb 809
 
 ## Database
 
-- Prisma 8, on its release candidate until 8.0.0 is out. Its docs and guides are new: check them rather than going by Prisma 7 habits (`schema.prisma`, `prisma generate`, `prisma migrate dev` are gone).
-- One schema for the whole backend, in TypeScript: `apps/backend/src/prisma/contract.ts`, built with `defineContract`. Not `.prisma` files, and not one file per module. Every table is in the `public` Postgres schema.
-- The other schemas in pg_select1's database aren't Prisma's. pg-boss keeps `pgboss`; never put it in the contract. fdw queries' foreign tables live in the separate `pg_select1_fdw` database, which is made with postgres_fdw in it beside pg_select1's database by whatever makes that one (`compose.yaml` locally), not by a migration, because it's optional and some hosts don't have it. `src/fdw.ts` only checks it's there.
-- After changing it, run `bun run db:emit` (writes `contract.json` and `contract.d.ts` into `src/prisma/generated/`; commit them with the contract), then `bun run db:plan <name>` to write the migration into `apps/backend/migrations/` and `bun run db:migrate` to apply it. Name migrations for what they change, e.g. `add_alert_channels`. Never edit a planned migration's `ops.json` or format the migrations: they're hashed.
-- Prisma 8's own guide for agents ships inside the package: `apps/backend/node_modules/@prisma/orm-postgres/skills/prisma-8/`. Read its `SKILL.md` and the reference for the task before writing Prisma code.
+- Drizzle ORM and drizzle-kit 1.0, on their release candidate until 1.0.0 is out. 1.0 changed a lot from 0.x: check its docs (https://orm.drizzle.team, the v1 pages) rather than going by 0.x habits. Relational queries are v2 (`defineRelations`, `where` as an object), and migrations are folders without a `meta/_journal.json`.
+- One schema for the whole backend: `apps/backend/src/schema.ts`, its tables (`snakeCase.table`, so a field `ownerId` is the column `owner_id`) and their `relations`. Not one file per module. Every table is in the `public` Postgres schema. Enums are text columns with a check, not Postgres enums.
+- Query with `db` from `src/db.ts`: `db.query.<table>.findFirst`/`findMany` to read, with `columns` and `with`, and `db.insert`/`update`/`delete` with `eq` and friends to write. Ids and `createdAt`/`updatedAt` are set by the schema (`$defaultFn`, `$onUpdate`), not the database. An update whose fields may all be `undefined` sets `updatedAt` itself, since Drizzle refuses an empty `set`.
+- The other schemas in pg_select1's database aren't Drizzle's. pg-boss keeps `pgboss`, and drizzle-orm's migrator keeps `drizzle`; never put them in the schema. fdw queries' foreign tables live in the separate `pg_select1_fdw` database, which is made with postgres_fdw in it beside pg_select1's database by whatever makes that one (`compose.yaml` locally), not by a migration, because it's optional and some hosts don't have it. `src/fdw.ts` only checks it's there.
+- After changing it, run `bun run db:generate <name>` to write the migration into `apps/backend/migrations/` (its `migration.sql` and drizzle-kit's `snapshot.json`; commit both), then `bun run db:migrate` to apply it, which needs only `DATABASE_URL`. `pg_select1 serve` also applies new migrations as it starts, so `bun run up` does, but the API's watcher doesn't restart for a new migration: with the stack up, apply it with `docker compose exec api bun run db:migrate`. Name migrations for what they change, e.g. `add_alert_channels`. Read the SQL drizzle-kit wrote, and add to it what it can't (copying data, say). Never edit a migration once it's been applied anywhere or format the migrations: their SQL is hashed.
+- Migrations are applied by `src/migrate.ts`, never by `drizzle-kit migrate` or `push`: it holds a lock so only one process migrates, reads them from the folder or from the executable they're embedded in, and takes over a database Prisma migrated, as pg_select1's was before Drizzle.
 
 ## Colors
 

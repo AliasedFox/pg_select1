@@ -26,22 +26,13 @@ services:
       timeout: 3s
       retries: 30
 
-  # Applies pg_select1's migrations, then exits; the API waits for it.
-  migrate:
-    build: { context: ., dockerfile: Dockerfile.dev }
-    working_dir: /app/apps/backend
-    command: ["bun", "run", "db:migrate"]
-    environment: &backend-env
-      DATABASE_URL: postgresql://select1:select1@db:5432/pg_select1
-    depends_on:
-      db: { condition: service_healthy }
-
+  # Applies pg_select1's migrations as it starts, then serves the API.
   api:
     build: { context: ., dockerfile: Dockerfile.dev }
     working_dir: /app/apps/backend
     command: ["bun", "run", "dev"]
     environment:
-      <<: *backend-env
+      DATABASE_URL: postgresql://select1:select1@db:5432/pg_select1
       PORT: "3100"
       # Development only: a real install sets its own, e.g. `openssl rand -base64 32`.
       PG_SELECT1_SECRET_KEY: development-secret-key-not-for-production
@@ -50,7 +41,7 @@ services:
     ports:
       - "3100:3100"
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      db: { condition: service_healthy }
     develop:
       watch: &watch
         - { action: sync, path: ./apps, target: /app/apps, ignore: ["**/node_modules/"] }

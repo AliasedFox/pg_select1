@@ -1,9 +1,11 @@
 import type { CatalogTable } from "@pg_select1/shared";
+import { lt } from "drizzle-orm";
 import { Client, escapeIdentifier as q, escapeLiteral, Pool, type PoolClient } from "pg";
 
 import { queryRolePassword, scramVerifier } from "./crypto";
 import { db } from "./db";
 import { readEnv } from "./env";
+import { fdwBuilds } from "./schema";
 import type { PooledTarget } from "./targets";
 
 // fdw queries run in a database of their own on pg_select1's server, which holds only the foreign
@@ -208,15 +210,11 @@ export async function ensureForeignTables(
 ): Promise<void> {
   const built = await inTransaction(async (client) => {
     await lockConnection(client, target.name);
-    const latest = await db.orm.public.FdwBuild.select(
-      "action",
-      "connectionId",
-      "hash",
-      "settingsAt",
-    )
-      .where({ connectionName: target.name })
-      .orderBy((b) => b.createdAt.desc())
-      .first();
+    const latest = await db.query.fdwBuilds.findFirst({
+      columns: { action: true, connectionId: true, hash: true, settingsAt: true },
+      where: { connectionName: target.name },
+      orderBy: { createdAt: "desc" },
+    });
     const existing = await client.query(
       "SELECT FROM pg_catalog.pg_foreign_server WHERE srvname = $1",
       [target.name],
@@ -283,7 +281,7 @@ export async function ensureForeignTables(
     return true;
   });
   if (!built) return;
-  await db.orm.public.FdwBuild.create({
+  await db.insert(fdwBuilds).values({
     action: "build",
     connectionId: target.id,
     connectionName: target.name,
@@ -292,7 +290,7 @@ export async function ensureForeignTables(
     tableCount: tables.length,
   });
   const cutoff = new Date(Date.now() - LOG_DAYS * 24 * 60 * 60 * 1000);
-  await db.orm.public.FdwBuild.where((b) => b.createdAt.lt(cutoff)).deleteAll();
+  await db.delete(fdwBuilds).where(lt(fdwBuilds.createdAt, cutoff));
 }
 
 /**
@@ -310,7 +308,7 @@ export async function dropForeignTables(name: string, connectionId?: string): Pr
     return dropServer(client, name);
   });
   if (dropped) {
-    await db.orm.public.FdwBuild.create({
+    await db.insert(fdwBuilds).values({
       action: "drop",
       connectionId: connectionId ?? null,
       connectionName: name,

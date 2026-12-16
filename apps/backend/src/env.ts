@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+const databaseUrl = z.url({ protocol: /^postgres(ql)?$/ });
+
 const schema = z
   .object({
-    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    DATABASE_URL: databaseUrl,
     PORT: z.coerce.number().int().min(0).max(65_535).default(3100),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     // Where the web app's build is; it's served only when there is one.
@@ -49,4 +51,18 @@ export function readEnv(source: Record<string, string | undefined> = process.env
     throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);
   }
   return result.data;
+}
+
+/**
+ * Reads only `DATABASE_URL`, for what needs pg_select1's database and no other setting, like
+ * applying its migrations.
+ *
+ * @throws {Error} when it's missing or isn't a `postgres://` URL.
+ */
+export function readDatabaseUrl(source: Record<string, string | undefined> = process.env): string {
+  const result = z.object({ DATABASE_URL: databaseUrl }).safeParse(source);
+  if (!result.success) {
+    throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);
+  }
+  return result.data.DATABASE_URL;
 }

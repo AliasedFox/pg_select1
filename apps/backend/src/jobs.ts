@@ -3,7 +3,7 @@ import { PgBoss, type SendOptions } from "pg-boss";
 import { readEnv } from "./env";
 import type { Job } from "./job";
 
-// pg-boss's tables, in pg_select1's database but not Prisma's: never put them in the contract.
+// pg-boss's tables, in pg_select1's database but not Drizzle's: never put them in the schema.
 const SCHEMA = "pgboss";
 
 let boss: PgBoss | undefined;

@@ -5,7 +5,8 @@ import {
 } from "@pg_select1/shared";
 import type { z } from "zod";
 
-import { db } from "../../db";
+import { db, insertedRow } from "../../db";
+import { settings } from "../../schema";
 
 // The one row's key: the table's check lets no other in.
 const ID = 1;
@@ -15,7 +16,10 @@ const ID = 1;
  * all of them until one is first changed.
  */
 export async function readSettings(): Promise<Settings> {
-  const row = await db.orm.public.Setting.select("catalogRefreshMinutes").first({ id: ID });
+  const row = await db.query.settings.findFirst({
+    columns: { catalogRefreshMinutes: true },
+    where: { id: ID },
+  });
   return row ?? { catalogRefreshMinutes: DEFAULT_CATALOG_REFRESH_MINUTES };
 }
 
@@ -29,8 +33,10 @@ export async function updateSettings(
   // Only the fields given, so one left out keeps what it was.
   const { catalogRefreshMinutes } = changes;
   const update = catalogRefreshMinutes === undefined ? {} : { catalogRefreshMinutes };
-  return db.orm.public.Setting.select("catalogRefreshMinutes").upsert({
-    create: { id: ID, ...update },
-    update,
-  });
+  return db
+    .insert(settings)
+    .values({ id: ID, ...update })
+    .onConflictDoUpdate({ target: settings.id, set: { ...update, updatedAt: new Date() } })
+    .returning({ catalogRefreshMinutes: settings.catalogRefreshMinutes })
+    .then(insertedRow);
 }

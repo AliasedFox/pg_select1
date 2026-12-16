@@ -12,6 +12,7 @@ import {
 
 import { request, signedInAs } from "../../../test/api";
 import { db } from "../../db";
+import { dashboardItems } from "../../schema";
 
 function json(body: unknown, cookie: string, method = "POST"): RequestInit {
   return { method, body: JSON.stringify(body), headers: { cookie } };
@@ -289,7 +290,7 @@ describe("changing and deleting", () => {
     const editor = await signedInAs("editor");
     const [a, b] = await Promise.all([saveQuery(editor.cookie), saveQuery(editor.cookie)]);
     const made = await make(editor.cookie, { items: itemsOf(a.id, b.id) });
-    await db.orm.public.DashboardItem.create({
+    await db.insert(dashboardItems).values({
       dashboardId: made.id,
       savedQueryId: a.id,
       title: null,
@@ -410,7 +411,7 @@ describe("what goes with what", () => {
     });
 
     expect(contents(after)).toEqual([kept.id]);
-    expect(await db.orm.public.SavedQuery.select("id").first({ id: kept.id })).not.toBeNull();
+    expect(await db.query.savedQueries.findFirst({ where: { id: kept.id } })).toBeDefined();
   });
 
   test("deleting a user deletes their personal dashboards and keeps their global ones", async () => {
@@ -424,7 +425,7 @@ describe("what goes with what", () => {
     });
 
     expect(res.status).toBe(204);
-    expect(await db.orm.public.Dashboard.select("id").first({ id: personal.id })).toBeNull();
+    expect(await db.query.dashboards.findFirst({ where: { id: personal.id } })).toBeUndefined();
     const kept = (await list(admin.cookie)).find((d) => d.id === shared.id);
     expect(kept?.owner).toBeNull();
   });

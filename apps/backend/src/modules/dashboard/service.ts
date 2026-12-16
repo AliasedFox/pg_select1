@@ -6,24 +6,14 @@ import type {
   QueryScope,
   updateDashboardRequest,
 } from "@pg_select1/shared";
-import { or } from "@prisma/orm-postgres/orm-client";
+import { eq } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { SessionUser } from "../../auth";
-import { db } from "../../db";
+import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
+import { dashboardItems, dashboards } from "../../schema";
 import { findVisibleSavedQueries } from "../query/service";
-
-const dashboardFields = [
-  "id",
-  "name",
-  "description",
-  "scope",
-  "refreshMinutes",
-  "ownerId",
-  "createdAt",
-  "updatedAt",
-] as const;
 
 interface DashboardRow {
   id: string;
@@ -46,11 +36,8 @@ interface ItemRow {
 
 type ItemsInput = z.output<typeof createDashboardRequest>["items"];
 
-function dashboards() {
-  return db.orm.public.Dashboard.select(...dashboardFields).include("owner", (owner) =>
-    owner.select("id", "name"),
-  );
-}
+// What a dashboard's row comes with: who owns it.
+const withOwner = { owner: { columns: { id: true, name: true } } } as const;
 
 // As for a saved query: a personal dashboard is its owner's alone, a global one everyone's.
 function canSee(row: DashboardRow, user: SessionUser): boolean {
@@ -72,15 +59,11 @@ function ensureCanShare(scope: QueryScope, user: SessionUser): void {
 async function itemsOf(ids: readonly string[]): Promise<Map<string, ItemRow[]>> {
   const byDashboard = new Map<string, ItemRow[]>(ids.map((id) => [id, []]));
   if (ids.length === 0) return byDashboard;
-  const rows = await db.orm.public.DashboardItem.select(
-    "id",
-    "dashboardId",
-    "savedQueryId",
-    "title",
-  )
-    .where((r) => r.dashboardId.in([...ids]))
-    .orderBy((r) => r.position.asc())
-    .all();
+  const rows = await db.query.dashboardItems.findMany({
+    columns: { id: true, dashboardId: true, savedQueryId: true, title: true },
+    where: { dashboardId: { in: [...ids] } },
+    orderBy: { position: "asc" },
+  });
   for (const { dashboardId, ...item } of rows) byDashboard.get(dashboardId)?.push(item);
   return byDashboard;
 }
@@ -110,7 +93,7 @@ function toSummary(
 }
 
 async function findVisible(id: string, user: SessionUser): Promise<DashboardRow> {
-  const row = await dashboards().first({ id });
+  const row = await db.query.dashboards.findFirst({ where: { id }, with: withOwner });
   // Someone else's personal dashboard is as good as missing.
   if (!row || !canSee(row, user)) throw new HttpError(404, "There's no such dashboard");
   return row;
@@ -172,10 +155,11 @@ function itemRows(dashboardId: string, items: ItemsInput) {
 
 /** Answers the dashboards `user` sees, by name: every global one, and their personal ones. */
 export async function listDashboards(user: SessionUser): Promise<DashboardSummary[]> {
-  const rows = await dashboards()
-    .where((d) => or(d.scope.eq("global"), d.ownerId.eq(user.id)))
-    .orderBy((d) => d.name.asc())
-    .all();
+  const rows = await db.query.dashboards.findMany({
+    where: { OR: [{ scope: "global" }, { ownerId: user.id }] },
+    orderBy: { name: "asc" },
+    with: withOwner,
+  });
   const items = await itemsOf(rows.map((r) => r.id));
   return rows.map((row) => toSummary(row, items.get(row.id) ?? [], user));
 }
@@ -202,15 +186,19 @@ export async function createDashboard(
   ensureCanShare(input.scope, user);
   await ensureCanAdd(input.items, user);
   const id = await db.transaction(async (tx) => {
-    const created = await tx.orm.public.Dashboard.select("id").create({
-      name: input.name,
-      description: input.description ?? null,
-      scope: input.scope,
-      refreshMinutes: input.refreshMinutes,
-      ownerId: user.id,
-    });
+    const created = await tx
+      .insert(dashboards)
+      .values({
+        name: input.name,
+        description: input.description ?? null,
+        scope: input.scope,
+        refreshMinutes: input.refreshMinutes,
+        ownerId: user.id,
+      })
+      .returning({ id: dashboards.id })
+      .then(insertedRow);
     if (input.items.length > 0) {
-      await tx.orm.public.DashboardItem.createAll(itemRows(created.id, input.items));
+      await tx.insert(dashboardItems).values(itemRows(created.id, input.items));
     }
     return created.id;
   });
@@ -249,16 +237,19 @@ export async function updateDashboard(
 
   await db.transaction(async (tx) => {
     // Every field is written, so `updatedAt` moves even when only the queries change.
-    await tx.orm.public.Dashboard.where({ id }).update({
-      name: changes.name ?? row.name,
-      description: changes.description === undefined ? row.description : changes.description,
-      scope: changes.scope ?? row.scope,
-      refreshMinutes:
-        changes.refreshMinutes === undefined ? row.refreshMinutes : changes.refreshMinutes,
-    });
+    await tx
+      .update(dashboards)
+      .set({
+        name: changes.name ?? row.name,
+        description: changes.description === undefined ? row.description : changes.description,
+        scope: changes.scope ?? row.scope,
+        refreshMinutes:
+          changes.refreshMinutes === undefined ? row.refreshMinutes : changes.refreshMinutes,
+      })
+      .where(eq(dashboards.id, id));
     if (items) {
-      await tx.orm.public.DashboardItem.where({ dashboardId: id }).deleteAll();
-      if (items.length > 0) await tx.orm.public.DashboardItem.createAll(itemRows(id, items));
+      await tx.delete(dashboardItems).where(eq(dashboardItems.dashboardId, id));
+      if (items.length > 0) await tx.insert(dashboardItems).values(itemRows(id, items));
     }
   });
   return answer(id, user);
@@ -275,5 +266,5 @@ export async function deleteDashboard(id: string, user: SessionUser): Promise<vo
     throw new HttpError(403, "Only its owner, or an editor or admin, can delete this dashboard");
   }
   // Its items go with it, by their foreign key's `ON DELETE CASCADE`.
-  await db.orm.public.Dashboard.where({ id }).delete();
+  await db.delete(dashboards).where(eq(dashboards.id, id));
 }

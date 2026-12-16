@@ -17,12 +17,7 @@
   "settings": {
     "react": { "version": "19" }
   },
-  "ignorePatterns": [
-    "**/dist/**",
-    "**/storybook-static/**",
-    "**/src/prisma/generated/**",
-    "apps/backend/migrations/**"
-  ],
+  "ignorePatterns": ["**/dist/**", "**/storybook-static/**", "apps/backend/migrations/**"],
   "rules": {
     "typescript/await-thenable": "error",
     "typescript/ban-ts-comment": "error",

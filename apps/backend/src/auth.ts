@@ -9,8 +9,8 @@ import { readEnv } from "./env";
 
 const env = readEnv();
 
-// Better Auth reads and writes its tables through its own `pg` pool; Prisma only owns their DDL
-// (see `prisma/contract.ts`). These map its field names to the contract's snake_case columns.
+// Better Auth reads and writes its tables through its own `pg` pool; Drizzle's schema only owns
+// their DDL (see `schema.ts`). These map its field names to the schema's snake_case columns.
 const timestamps = { createdAt: "created_at", updatedAt: "updated_at" };
 
 const database = new Pool({ connectionString: env.DATABASE_URL, max: 5 });

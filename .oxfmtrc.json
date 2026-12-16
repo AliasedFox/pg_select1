@@ -7,5 +7,5 @@
     "functions": ["cn", "cva", "clsx"]
   },
   "sortPackageJson": true,
-  "ignorePatterns": ["bun.lock", "**/src/prisma/generated/**", "apps/backend/migrations/**"]
+  "ignorePatterns": ["bun.lock", "apps/backend/migrations/**"]
 }
