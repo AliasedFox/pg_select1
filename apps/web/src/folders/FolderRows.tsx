@@ -1,6 +1,14 @@
 import type { Folder, FolderKind, Me } from "@pg_select1/shared";
-import { ChevronRightIcon, FolderIcon, FolderOpenIcon, MoreHorizontalIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  MoreHorizontalIcon,
+} from "lucide-react";
 
+import { IconButton } from "@/components/IconButton";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -28,6 +36,33 @@ export type FolderAction =
   | { kind: "rename"; folder: Folder }
   | { kind: "move"; folder: Folder }
   | { kind: "delete"; folder: Folder };
+
+/**
+ * Buttons that open or close every folder in a list of saved queries or dashboards at once, for
+ * its header beside the one that makes a folder. Each is disabled when there's nothing for it to
+ * do: no folder is closed, or none is open. There are none while there are no folders.
+ */
+export function ExpandFoldersButtons({ filing }: { filing: ReturnType<typeof useFolders> }) {
+  const { folders, open } = filing;
+  if (!folders || folders.length === 0) return null;
+  const openCount = folders.filter((f) => open.has(f.id)).length;
+  return (
+    <>
+      <IconButton
+        label="Expand all folders"
+        icon={<ChevronsUpDownIcon />}
+        disabled={openCount === folders.length}
+        onClick={filing.expandAll}
+      />
+      <IconButton
+        label="Collapse all folders"
+        icon={<ChevronsDownUpIcon />}
+        disabled={openCount === 0}
+        onClick={filing.collapseAll}
+      />
+    </>
+  );
+}
 
 /**
  * A folder's row in a list of saved queries or dashboards, spanning its columns but the last,

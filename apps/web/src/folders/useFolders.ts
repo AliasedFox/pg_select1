@@ -30,7 +30,8 @@ function storeOpen(open: ReadonlySet<string>): void {
  * Loads the folders of one kind the signed-in user sees, with what was changed here since over
  * what loaded: `change` puts a folder made or changed in, or takes one deleted out with `null`.
  * It also keeps which of them are open, in this browser, so a list opens as it was left, and
- * which were opened since it loaded, `opened`, whose rows fade in.
+ * which were opened since it loaded, `opened`, whose rows fade in. `expandAll` and `collapseAll`
+ * open or close every folder of its kind, leaving the other kind's as they are.
  */
 export function useFolders(kind: FolderKind): {
   loaded: Loaded<Folder[]>;
@@ -40,6 +41,8 @@ export function useFolders(kind: FolderKind): {
   opened: ReadonlySet<string>;
   toggle: (id: string) => void;
   reveal: (id: string | null) => void;
+  expandAll: () => void;
+  collapseAll: () => void;
 } {
   const loaded = useLoaded(fetchFolders);
   // What was made, changed or deleted here since it loaded, over what loaded.
@@ -81,6 +84,16 @@ export function useFolders(kind: FolderKind): {
     reveal: (id) => {
       if (!id || !folders) return;
       update(new Set([...open, ...pathTo(folders, id)]));
+    },
+    expandAll: () => {
+      if (!folders) return;
+      update(new Set([...open, ...folders.map((f) => f.id)]));
+    },
+    // Only this kind's: the other kind's folders share the stored list.
+    collapseAll: () => {
+      if (!folders) return;
+      const ids = new Set(folders.map((f) => f.id));
+      update(new Set([...open].filter((id) => !ids.has(id))));
     },
   };
 }

@@ -22,7 +22,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { MoveDialog } from "@/folders/FolderDialogs";
-import { type FolderAction, FolderActionDialog, FolderRow } from "@/folders/FolderRows";
+import {
+  ExpandFoldersButtons,
+  type FolderAction,
+  FolderActionDialog,
+  FolderRow,
+} from "@/folders/FolderRows";
 import { canMove, destinationsOf, type Entry, entriesOf, indentOf } from "@/folders/tree";
 import { useFolders } from "@/folders/useFolders";
 import { type Loaded, useLoaded } from "@/lib/loaded";
@@ -248,6 +253,7 @@ export function DashboardsPage({ user }: { user: Me }) {
           </p>
         </div>
         <div className="flex gap-2">
+          <ExpandFoldersButtons filing={filing} />
           <IconButton
             label="New folder"
             icon={<FolderPlusIcon />}
