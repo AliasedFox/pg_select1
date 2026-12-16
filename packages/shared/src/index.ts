@@ -570,54 +570,76 @@ const savedQueryDescription = z
 // The connection a saved query runs on, which a multi-database one has none of.
 const savedQueryConnectionId = z.uuid({ message: "There's no such connection" }).nullable();
 
-const fdwWithConnection = "A multi-database query runs on every database, so pick none";
+/**
+ * Checks that a saved query, or a change to one, on every connection at once with `fdw` doesn't
+ * pick a connection too. A schema of its fields, as the MCP server's, adds it as the requests do.
+ */
+export function checkFdwHasNoConnection<
+  T extends z.ZodType<{ fdw?: boolean; connectionId?: string | null }>,
+>(schema: T): T {
+  return schema.refine((query) => !query.fdw || !query.connectionId, {
+    path: ["connectionId"],
+    message: "A multi-database query runs on every database, so pick none",
+  });
+}
+
+/**
+ * Checks that a query to save runs somewhere, and in one place only: on every connection at once
+ * with `fdw`, or on its `connectionId`.
+ */
+export function checkSavedQueryPlace<
+  T extends z.ZodType<{ fdw: boolean; connectionId?: string | null }>,
+>(schema: T): T {
+  return checkFdwHasNoConnection(schema).refine((query) => query.fdw || query.connectionId, {
+    path: ["connectionId"],
+    message: "Pick a database",
+  });
+}
+
+/**
+ * The fields of {@link createSavedQueryRequest}, without its checks of where the query runs, for
+ * a schema that leaves one out, as the MCP server's leaves out `scope`.
+ */
+export const savedQueryFields = z.object({
+  name: savedQueryName,
+  description: savedQueryDescription,
+  sql: querySql,
+  scope: queryScope.default("personal"),
+  fdw: z.boolean().default(false),
+  connectionId: savedQueryConnectionId.optional(),
+  display: queryDisplay.default({ type: "table" }),
+});
 
 /**
  * The body of `POST /api/saved-queries`: a query to save, on `connectionId`, or on every
  * connection at once when `fdw` is set, with no `connectionId`. It's personal unless `scope`
  * says global, and shown as a table unless `display` says otherwise.
  */
-export const createSavedQueryRequest = z
-  .object({
-    name: savedQueryName,
-    description: savedQueryDescription,
-    sql: querySql,
-    scope: queryScope.default("personal"),
-    fdw: z.boolean().default(false),
-    connectionId: savedQueryConnectionId.optional(),
-    display: queryDisplay.default({ type: "table" }),
-  })
-  .refine((query) => !query.fdw || !query.connectionId, {
-    path: ["connectionId"],
-    message: fdwWithConnection,
-  })
-  .refine((query) => query.fdw || query.connectionId, {
-    path: ["connectionId"],
-    message: "Pick a database",
-  });
+export const createSavedQueryRequest = checkSavedQueryPlace(savedQueryFields);
 
 /** A query to save, as {@link createSavedQueryRequest} takes it. */
 export type CreateSavedQueryRequest = z.input<typeof createSavedQueryRequest>;
+
+/**
+ * The fields of {@link updateSavedQueryRequest}, without its check of where the query runs, for
+ * a schema that leaves one out, as the MCP server's leaves out `scope`.
+ */
+export const savedQueryChanges = z.object({
+  name: savedQueryName.optional(),
+  description: savedQueryDescription,
+  sql: querySql.optional(),
+  scope: queryScope.optional(),
+  fdw: z.boolean().optional(),
+  connectionId: savedQueryConnectionId.optional(),
+  display: queryDisplay.optional(),
+});
 
 /**
  * The body of `PATCH /api/saved-queries/:id`: the fields to change. A blank or `null`
  * `description` removes it. Setting `fdw` takes the query off its connection; unsetting it
  * takes a `connectionId` to run on.
  */
-export const updateSavedQueryRequest = z
-  .object({
-    name: savedQueryName.optional(),
-    description: savedQueryDescription,
-    sql: querySql.optional(),
-    scope: queryScope.optional(),
-    fdw: z.boolean().optional(),
-    connectionId: savedQueryConnectionId.optional(),
-    display: queryDisplay.optional(),
-  })
-  .refine((changes) => !changes.fdw || !changes.connectionId, {
-    path: ["connectionId"],
-    message: fdwWithConnection,
-  });
+export const updateSavedQueryRequest = checkFdwHasNoConnection(savedQueryChanges);
 
 /** A change to a saved query, as {@link updateSavedQueryRequest} takes it. */
 export type UpdateSavedQueryRequest = z.input<typeof updateSavedQueryRequest>;

@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { dashboard, dashboardList, explorableConnectionList, savedQuery } from "@pg_select1/shared";
+import {
+  dashboard,
+  dashboardList,
+  explorableConnectionList,
+  savedQuery,
+  savedQueryList,
+} from "@pg_select1/shared";
 import { z } from "zod";
 
 import { request, signedInAs } from "../../../test/api";
@@ -107,6 +113,10 @@ describe("POST /api/mcp", () => {
       create_dashboard: false,
       update_dashboard: false,
       delete_dashboard: false,
+      list_saved_queries: true,
+      get_saved_query: true,
+      create_saved_query: false,
+      update_saved_query: false,
     });
   });
 
@@ -219,6 +229,136 @@ describe("dashboard tools", () => {
       viewer.cookie,
     );
     expect(sharing.isError).toBe(true);
+  });
+});
+
+describe("saved query tools", () => {
+  test("save, list, get and change a query, personal only", async () => {
+    const { cookie } = await signedInAs("editor");
+    const shop = await addConnection(true);
+
+    const created = savedQuery.parse(
+      (
+        await callTool(
+          "create_saved_query",
+          {
+            name: "Orders by day",
+            sql: "select 1",
+            connectionId: shop.id,
+            display: { type: "chart", kind: "line" },
+          },
+          cookie,
+        )
+      ).structuredContent,
+    );
+    expect(created).toMatchObject({
+      name: "Orders by day",
+      scope: "personal",
+      fdw: false,
+      connection: shop,
+      display: { type: "chart", kind: "line" },
+    });
+
+    const listed = savedQueryList.parse(
+      (await callTool("list_saved_queries", {}, cookie)).structuredContent,
+    );
+    expect(listed.savedQueries.map((q) => q.id)).toContain(created.id);
+
+    const got = savedQuery.parse(
+      (await callTool("get_saved_query", { id: created.id }, cookie)).structuredContent,
+    );
+    expect(got).toEqual(created);
+
+    const changed = savedQuery.parse(
+      (
+        await callTool(
+          "update_saved_query",
+          { id: created.id, sql: "select 2", fdw: true, description: "Across shops" },
+          cookie,
+        )
+      ).structuredContent,
+    );
+    expect(changed).toMatchObject({
+      sql: "select 2",
+      fdw: true,
+      connection: null,
+      description: "Across shops",
+      scope: "personal",
+    });
+  });
+
+  test("can't share a query with everyone", async () => {
+    const { cookie } = await signedInAs("admin");
+    const shop = await addConnection(true);
+
+    const created = savedQuery.parse(
+      (
+        await callTool(
+          "create_saved_query",
+          { name: "Shared?", sql: "select 1", connectionId: shop.id, scope: "global" },
+          cookie,
+        )
+      ).structuredContent,
+    );
+    expect(created.scope).toBe("personal");
+
+    const changed = savedQuery.parse(
+      (await callTool("update_saved_query", { id: created.id, scope: "global" }, cookie))
+        .structuredContent,
+    );
+    expect(changed.scope).toBe("personal");
+  });
+
+  test("checks where a query runs as the web app does", async () => {
+    const { cookie } = await signedInAs("editor");
+    const shop = await addConnection(true);
+
+    const nowhere = await callTool("create_saved_query", { name: "Q", sql: "select 1" }, cookie);
+    expect(nowhere.isError).toBe(true);
+    expect(nowhere.content[0]?.text).toContain("Pick a database");
+
+    const both = await callTool(
+      "create_saved_query",
+      { name: "Q", sql: "select 1", fdw: true, connectionId: shop.id },
+      cookie,
+    );
+    expect(both.isError).toBe(true);
+    expect(both.content[0]?.text).toContain("pick none");
+  });
+
+  test("see and change only what the caller could in the web app", async () => {
+    const owner = await signedInAs("editor");
+    const viewer = await signedInAs("viewer");
+    const hidden = await addConnection(false);
+    const shop = await addConnection(true);
+    const mine = savedQuery.parse(
+      (
+        await callTool(
+          "create_saved_query",
+          { name: "Mine", sql: "select 1", connectionId: shop.id },
+          owner.cookie,
+        )
+      ).structuredContent,
+    );
+
+    const listed = savedQueryList.parse(
+      (await callTool("list_saved_queries", {}, viewer.cookie)).structuredContent,
+    );
+    expect(listed.savedQueries.map((q) => q.id)).not.toContain(mine.id);
+    expect((await callTool("get_saved_query", { id: mine.id }, viewer.cookie)).isError).toBe(true);
+    const refused = await callTool(
+      "update_saved_query",
+      { id: mine.id, name: "Ours" },
+      viewer.cookie,
+    );
+    expect(refused.isError).toBe(true);
+
+    const onHidden = await callTool(
+      "create_saved_query",
+      { name: "Hidden", sql: "select 1", connectionId: hidden.id },
+      viewer.cookie,
+    );
+    expect(onHidden.isError).toBe(true);
   });
 });
 

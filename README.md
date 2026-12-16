@@ -129,8 +129,10 @@ format check and tests.
 pg_select1 is an [MCP](https://modelcontextprotocol.io) server at `/api/mcp`,
 so Claude Code, Cursor and other MCP clients can use it as you. Its tools see
 what you see in the web app, and change only what you could change there:
-`list_connections`, and `list_dashboards`, `get_dashboard`, `create_dashboard`,
-`update_dashboard` and `delete_dashboard`.
+`list_connections`; `list_dashboards`, `get_dashboard`, `create_dashboard`,
+`update_dashboard` and `delete_dashboard`; and `list_saved_queries`,
+`get_saved_query`, `create_saved_query` and `update_saved_query`, which save
+queries as personal ones, for you to share from the web app.
 
 It signs in with your session: copy the `better-auth.session_token` cookie's
 value from your browser's dev tools while you're signed in to pg_select1, then
