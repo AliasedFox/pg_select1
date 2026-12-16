@@ -1,9 +1,15 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  checkFdwHasNoConnection,
+  checkSavedQueryPlace,
   createDashboardRequest,
   dashboard,
   dashboardList,
   explorableConnectionList,
+  savedQuery,
+  savedQueryChanges,
+  savedQueryFields,
+  savedQueryList,
   updateDashboardRequest,
 } from "@pg_select1/shared";
 import { z } from "zod";
@@ -18,6 +24,12 @@ import {
   listDashboards,
   updateDashboard,
 } from "../dashboard/service";
+import {
+  createSavedQuery,
+  getSavedQuery,
+  listSavedQueries,
+  updateSavedQuery,
+} from "../query/service";
 
 const dashboardId = z
   .uuid({ message: "There's no such dashboard" })
@@ -30,6 +42,20 @@ const dashboardFields =
   "open: 3, 5, 10, 15, 30 or 60, or null for only when asked. `items` is what's on it, first " +
   "one first: each a saved query, `{ savedQueryId }`, or a title over the queries after it, " +
   "`{ title }`; each query at most once, 50 items at most.";
+
+const savedQueryId = z
+  .uuid({ message: "There's no such saved query" })
+  .describe("The saved query's id, from list_saved_queries");
+
+// What each saved query tool says about the fields it takes, so a client fills them in right.
+const savedQueryFieldsHelp =
+  "`sql` is one PostgreSQL statement. It runs on `connectionId`, from list_connections, or, " +
+  "with `fdw` set and no `connectionId`, on every connection at once through postgres_fdw, " +
+  "on foreign tables named `<connection>__<schema>.<table>`. `display` is how its result is " +
+  'shown: `{ type: "table" }`, `{ type: "number" }` for the first row\'s first column, or ' +
+  '`{ type: "chart", kind }` with `kind` `bar`, `line`, `area` or `pie`: its first column ' +
+  "along the bottom, or a pie's slices, and the columns of numbers after it the values, a " +
+  "series each, unless a column of names comes second to split them into series.";
 
 // A tool's answer: as JSON text for clients that read only that, and as structured content.
 function answer<T extends Record<string, unknown>>(result: T) {
@@ -141,6 +167,70 @@ export function createMcpServer(user: SessionUser): McpServer {
       await deleteDashboard(id, user);
       return answer({ deleted: id });
     },
+  );
+
+  server.registerTool(
+    "list_saved_queries",
+    {
+      title: "List saved queries",
+      description:
+        "Lists the saved queries in pg_select1 that you see, by name: every global one and your " +
+        "personal ones, each with its SQL, where it runs and whether you can change it.",
+      outputSchema: savedQueryList,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => answer({ savedQueries: await listSavedQueries(user) }),
+  );
+
+  server.registerTool(
+    "get_saved_query",
+    {
+      title: "Get saved query",
+      description:
+        "Answers one saved query: its SQL, where it runs, how its result is shown and who sees it.",
+      inputSchema: z.object({ id: savedQueryId }),
+      outputSchema: savedQuery,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ id }) => answer(await getSavedQuery(id, user)),
+  );
+
+  server.registerTool(
+    "create_saved_query",
+    {
+      title: "Create saved query",
+      description:
+        "Saves a query, personal: only you see it, until you share it from the web app. It " +
+        `isn't run, so one that fails is saved as it is. ${savedQueryFieldsHelp}`,
+      // Personal only: sharing one with everyone is for the user to do, in the web app.
+      inputSchema: checkSavedQueryPlace(savedQueryFields.omit({ scope: true })),
+      outputSchema: savedQuery,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async (input) => answer(await createSavedQuery({ ...input, scope: "personal" }, user)),
+  );
+
+  server.registerTool(
+    "update_saved_query",
+    {
+      title: "Update saved query",
+      description:
+        "Changes the fields given of a saved query you can change, but not who sees it, which " +
+        "is for the web app. A null or blank `description` removes it. Setting `fdw` takes it " +
+        "off its connection; unsetting it takes a `connectionId`. " +
+        savedQueryFieldsHelp,
+      inputSchema: checkFdwHasNoConnection(
+        savedQueryChanges.omit({ scope: true }).extend({ id: savedQueryId }),
+      ),
+      outputSchema: savedQuery,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ id, ...changes }) => answer(await updateSavedQuery(id, changes, user)),
   );
 
   return server;
