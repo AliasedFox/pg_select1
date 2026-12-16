@@ -50,11 +50,13 @@ interface Fields {
 
 // A saved query's name, description and who sees it. `canShare` is false for a viewer, who
 // can make a global query personal but not the other way round; without `showScope`, as for
-// someone else's query, who sees it isn't shown at all.
+// someone else's query, who sees it isn't shown at all. One `inFolder` leaves it when who sees
+// it changes, which it says.
 function SavedQueryForm({
   initial,
   canShare,
   showScope,
+  inFolder = false,
   label,
   submitLabel,
   onSubmit,
@@ -62,6 +64,7 @@ function SavedQueryForm({
   initial: Fields;
   canShare: boolean;
   showScope: boolean;
+  inFolder?: boolean;
   label: string;
   submitLabel: string;
   onSubmit: (fields: Fields) => Promise<void>;
@@ -122,6 +125,11 @@ function SavedQueryForm({
                   ? "Everyone signed in sees it, and editors and admins can change it."
                   : "Only you see it."}
             </p>
+            {inFolder && fields.scope !== initial.scope && (
+              <p className="animate-fade-in text-xs text-muted-foreground">
+                It moves out of its folder, to the top.
+              </p>
+            )}
           </div>
           <Switch
             id={`${id}-scope`}
@@ -234,6 +242,7 @@ export function EditSavedQueryDialog({
           }}
           canShare={user.role !== "viewer"}
           showScope={isOwner}
+          inFolder={query.folderId !== null}
           label={title}
           submitLabel="Save"
           onSubmit={async ({ name, description, scope }) => {

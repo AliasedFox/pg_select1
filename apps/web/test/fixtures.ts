@@ -2,6 +2,9 @@ import {
   type Connection,
   createConnectionRequest,
   createDashboardRequest,
+  createFolderRequest,
+  type Folder,
+  updateFolderRequest,
   type Dashboard,
   type DashboardItemInput,
   type DashboardSummary,
@@ -313,6 +316,7 @@ export const savedQueries: SavedQuery[] = [
     fdw: false,
     connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
+    folderId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
     createdAt: "2026-01-05T09:00:00.000Z",
@@ -327,6 +331,7 @@ export const savedQueries: SavedQuery[] = [
     fdw: false,
     connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
+    folderId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
     createdAt: "2026-01-05T10:00:00.000Z",
@@ -341,6 +346,7 @@ export const savedQueries: SavedQuery[] = [
     fdw: false,
     connection: null,
     display: { type: "table" },
+    folderId: null,
     owner: { id: "0199a1b2-0000-7000-8000-000000000002", name: "Eddie Editor" },
     canEdit: true,
     createdAt: "2026-01-04T09:00:00.000Z",
@@ -361,6 +367,7 @@ export const multiDatabaseQuery: SavedQuery = {
   fdw: true,
   connection: null,
   display: { type: "table" },
+  folderId: null,
   owner: { id: admin.id, name: admin.name },
   canEdit: true,
   createdAt: "2026-01-05T11:00:00.000Z",
@@ -399,6 +406,7 @@ export const dashboards: Dashboard[] = [
     scope: "global",
     itemCount: 3,
     refreshMinutes: null,
+    folderId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
     createdAt: "2026-01-08T09:00:00.000Z",
@@ -419,6 +427,7 @@ export const dashboards: Dashboard[] = [
     scope: "personal",
     itemCount: 0,
     refreshMinutes: null,
+    folderId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
     createdAt: "2026-01-09T09:00:00.000Z",
@@ -431,6 +440,57 @@ export const dashboards: Dashboard[] = [
 export const dashboardSummaries: DashboardSummary[] = dashboards.map(
   ({ items: _items, ...summary }) => summary,
 );
+
+/**
+ * The folders `GET /api/folders` answers by default, by name, each empty: for queries, a global
+ * one with another in it and the admin's own personal one; for dashboards, a global one.
+ */
+export const folders: Folder[] = [
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000f1",
+    name: "Finance",
+    kind: "query",
+    scope: "global",
+    parentId: null,
+    owner: { id: admin.id, name: admin.name },
+    canEdit: true,
+    createdAt: "2026-01-03T09:00:00.000Z",
+    updatedAt: "2026-01-03T09:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000f2",
+    name: "Month end",
+    kind: "query",
+    scope: "global",
+    parentId: "0199a1b2-0000-7000-8000-0000000000f1",
+    owner: { id: admin.id, name: admin.name },
+    canEdit: true,
+    createdAt: "2026-01-03T10:00:00.000Z",
+    updatedAt: "2026-01-03T10:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000f3",
+    name: "Scratch",
+    kind: "query",
+    scope: "personal",
+    parentId: null,
+    owner: { id: admin.id, name: admin.name },
+    canEdit: true,
+    createdAt: "2026-01-03T11:00:00.000Z",
+    updatedAt: "2026-01-03T11:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000f4",
+    name: "Teams",
+    kind: "dashboard",
+    scope: "global",
+    parentId: null,
+    owner: { id: admin.id, name: admin.name },
+    canEdit: true,
+    createdAt: "2026-01-03T12:00:00.000Z",
+    updatedAt: "2026-01-03T12:00:00.000Z",
+  },
+];
 
 /** pg_select1's settings as `GET /api/settings` answers them by default: the defaults. */
 export const settings: Settings = { catalogRefreshMinutes: 15 };
@@ -482,6 +542,31 @@ export const handlers = [
   http.post("/api/explore/connections/:id/query", () => HttpResponse.json(queryRows)),
   http.get("/api/explore/fdw", () => HttpResponse.json(fdwOverview)),
   http.post("/api/explore/fdw-query", () => HttpResponse.json(queryRows)),
+  http.get("/api/folders", () => HttpResponse.json({ folders })),
+  http.post("/api/folders", async ({ request }) => {
+    const body = createFolderRequest.parse(await request.json());
+    const created: Folder = {
+      id: "0199a1b2-0000-7000-8000-0000000000f9",
+      ...body,
+      owner: { id: admin.id, name: admin.name },
+      canEdit: true,
+      createdAt: "2026-01-11T09:00:00.000Z",
+      updatedAt: "2026-01-11T09:00:00.000Z",
+    };
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.patch("/api/folders/:id", async ({ params, request }) => {
+    const existing = folders.find((f) => f.id === params.id);
+    if (!existing) return HttpResponse.json({ error: "There's no such folder" }, { status: 404 });
+    const { name, parentId } = updateFolderRequest.parse(await request.json());
+    return HttpResponse.json({
+      ...existing,
+      name: name ?? existing.name,
+      parentId: parentId === undefined ? existing.parentId : parentId,
+      updatedAt: "2026-01-11T09:00:00.000Z",
+    });
+  }),
+  http.delete("/api/folders/:id", () => new HttpResponse(null, { status: 204 })),
   http.get("/api/saved-queries", () => HttpResponse.json({ savedQueries })),
   http.get("/api/saved-queries/:id", ({ params }) => {
     const found = [...savedQueries, multiDatabaseQuery].find((q) => q.id === params.id);

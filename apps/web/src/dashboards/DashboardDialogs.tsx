@@ -45,10 +45,12 @@ interface Fields {
 // A dashboard's title, description (one line, as it's shown and changed on its page) and who
 // sees it, as a saved query's are: `canShare` is false
 // for a viewer, and without `showScope`, as for someone else's dashboard, who sees it isn't shown.
+// One `inFolder` leaves it when who sees it changes, which it says.
 function DashboardForm({
   initial,
   canShare,
   showScope,
+  inFolder = false,
   label,
   submitLabel,
   onSubmit,
@@ -56,6 +58,7 @@ function DashboardForm({
   initial: Fields;
   canShare: boolean;
   showScope: boolean;
+  inFolder?: boolean;
   label: string;
   submitLabel: string;
   onSubmit: (fields: Fields) => Promise<void>;
@@ -117,6 +120,11 @@ function DashboardForm({
                   ? "Everyone signed in sees it, and editors and admins can change it. They see only the queries on it that they can see."
                   : "Only you see it."}
             </p>
+            {inFolder && fields.scope !== initial.scope && (
+              <p className="animate-fade-in text-xs text-muted-foreground">
+                It moves out of its folder, to the top.
+              </p>
+            )}
           </div>
           <Switch
             id={`${id}-scope`}
@@ -209,6 +217,7 @@ export function EditDashboardDialog({
           }}
           canShare={user.role !== "viewer"}
           showScope={isOwner}
+          inFolder={dashboard.folderId !== null}
           label={title}
           submitLabel="Save"
           onSubmit={async ({ name, description, scope }) => {

@@ -1,5 +1,5 @@
-import type { Me, SavedQuery } from "@pg_select1/shared";
-import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
+import type { Me, QueryScope, SavedQuery } from "@pg_select1/shared";
+import { FolderPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
@@ -21,18 +21,25 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { MoveDialog } from "@/folders/FolderDialogs";
+import { type FolderAction, FolderActionDialog, FolderRow } from "@/folders/FolderRows";
+import { canMove, destinationsOf, type Entry, entriesOf, indentOf } from "@/folders/tree";
+import { useFolders } from "@/folders/useFolders";
 import { displayName } from "@/lib/display";
 import { type Loaded, useLoaded } from "@/lib/loaded";
+import { cn } from "@/lib/utils";
 import { navigate } from "@/router";
 
-import { explorePathOf, fetchSavedQueries } from "./api";
+import { explorePathOf, fetchSavedQueries, updateSavedQuery } from "./api";
 import { DeleteSavedQueryDialog, EditSavedQueryDialog } from "./SavedQueryDialogs";
 
 // The one dialog open at a time.
 type Open =
   | { kind: "none" }
   | { kind: "edit"; query: SavedQuery }
-  | { kind: "delete"; query: SavedQuery };
+  | { kind: "move"; query: SavedQuery }
+  | { kind: "delete"; query: SavedQuery }
+  | { kind: "folder"; action: FolderAction };
 
 // How a query's result is shown, as the explorer opens it and dashboards show it, with its icon.
 function ShownAs({ query }: { query: SavedQuery }) {
@@ -45,15 +52,23 @@ function ShownAs({ query }: { query: SavedQuery }) {
   );
 }
 
-// One scope's queries, as a table. Its columns are fixed widths, so the personal and global
-// tables line up one above the other.
+// One scope's folders and queries, as a table, each folder's queries under it while it's open.
+// Its columns are fixed widths, so the personal and global tables line up one above the other.
 function SavedQueriesTable({
-  queries,
+  entries,
+  onToggle,
+  onFolderAction,
   onEdit,
+  onMove,
+  movable,
   onDelete,
 }: {
-  queries: SavedQuery[];
+  entries: Entry<SavedQuery>[];
+  onToggle: (id: string) => void;
+  onFolderAction: (action: FolderAction) => void;
   onEdit: (query: SavedQuery) => void;
+  onMove: (query: SavedQuery) => void;
+  movable: (query: SavedQuery) => boolean;
   onDelete: (query: SavedQuery) => void;
 }) {
   return (
@@ -70,76 +85,103 @@ function SavedQueriesTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {queries.map((query) => (
-          <TableRow key={query.id}>
-            <TableCell className="break-words whitespace-normal">
-              <a
-                href={explorePathOf(query)}
-                className="font-medium underline-offset-4 hover:underline"
-                onClick={(event: MouseEvent) => {
-                  event.preventDefault();
-                  navigate(explorePathOf(query));
-                }}
-              >
-                {query.name}
-              </a>
-              {query.description && (
-                <p className="line-clamp-2 text-xs text-muted-foreground">{query.description}</p>
-              )}
-            </TableCell>
-            <TableCell className="font-mono text-xs text-muted-foreground">
-              {query.fdw ? "multi-database" : (query.connection?.name ?? "none")}
-            </TableCell>
-            <TableCell>
-              <ShownAs query={query} />
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              <time dateTime={query.updatedAt}>
-                {new Date(query.updatedAt).toLocaleDateString(undefined, {
-                  dateStyle: "medium",
-                })}
-              </time>
-            </TableCell>
-            <TableCell>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label={`Actions for ${query.name}`}>
-                    <MoreHorizontalIcon />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={() => {
+        {entries.map((entry) => {
+          if (entry.kind === "folder") {
+            return (
+              <FolderRow
+                key={entry.folder.id}
+                entry={entry}
+                span={4}
+                onToggle={onToggle}
+                onAction={onFolderAction}
+              />
+            );
+          }
+          const { item: query } = entry;
+          return (
+            <TableRow key={query.id} className={cn(entry.fresh && "animate-fade-in")}>
+              <TableCell className="break-words whitespace-normal">
+                <div style={indentOf(entry.depth)}>
+                  <a
+                    href={explorePathOf(query)}
+                    className="font-medium underline-offset-4 hover:underline"
+                    onClick={(event: MouseEvent) => {
+                      event.preventDefault();
                       navigate(explorePathOf(query));
                     }}
                   >
-                    Open in explorer
-                  </DropdownMenuItem>
-                  {query.canEdit && (
-                    <>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          onEdit(query);
-                        }}
-                      >
-                        Edit details
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => {
-                          onDelete(query);
-                        }}
-                      >
-                        Delete
-                      </DropdownMenuItem>
-                    </>
+                    {query.name}
+                  </a>
+                  {query.description && (
+                    <p className="line-clamp-2 text-xs text-muted-foreground">
+                      {query.description}
+                    </p>
                   )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </TableCell>
-          </TableRow>
-        ))}
+                </div>
+              </TableCell>
+              <TableCell className="font-mono text-xs text-muted-foreground">
+                {query.fdw ? "multi-database" : (query.connection?.name ?? "none")}
+              </TableCell>
+              <TableCell>
+                <ShownAs query={query} />
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                <time dateTime={query.updatedAt}>
+                  {new Date(query.updatedAt).toLocaleDateString(undefined, {
+                    dateStyle: "medium",
+                  })}
+                </time>
+              </TableCell>
+              <TableCell>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label={`Actions for ${query.name}`}>
+                      <MoreHorizontalIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        navigate(explorePathOf(query));
+                      }}
+                    >
+                      Open in explorer
+                    </DropdownMenuItem>
+                    {query.canEdit && (
+                      <>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            onEdit(query);
+                          }}
+                        >
+                          Edit details
+                        </DropdownMenuItem>
+                        {movable(query) && (
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              onMove(query);
+                            }}
+                          >
+                            Move to folder…
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => {
+                            onDelete(query);
+                          }}
+                        >
+                          Delete
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );
@@ -147,13 +189,15 @@ function SavedQueriesTable({
 
 /**
  * Lists the saved queries the signed-in user sees, by name: their own personal ones first, then
- * everyone's global ones, each with how its result is shown. Opening one takes it to the
- * explorer, where its SQL and database are changed; its name, description and who sees it are
- * changed here, and it can be deleted, by those who can change it. New queries are saved from
- * the explorer.
+ * everyone's global ones, each with how its result is shown, in folders of their scope or at the
+ * top. Opening one takes it to the explorer, where its SQL and database are changed; its name,
+ * description, who sees it and its folder are changed here, and it can be deleted, by those who
+ * can change it. New queries are saved from the explorer. Folders are made here, personal or
+ * global for good, and renamed, moved and, once empty, deleted.
  */
 export function SavedQueriesPage({ user }: { user: Me }) {
   const loaded = useLoaded(fetchSavedQueries);
+  const filing = useFolders("query");
   // What was changed or deleted here since it loaded, over what loaded.
   const [changed, setChanged] = useState<Map<string, SavedQuery | null>>(new Map());
   const [open, setOpen] = useState<Open>({ kind: "none" });
@@ -162,14 +206,42 @@ export function SavedQueriesPage({ user }: { user: Me }) {
   const change = (id: string, query: SavedQuery | null) => {
     setChanged((current) => new Map(current).set(id, query));
   };
-  const personal = queries?.filter((query) => query.scope === "personal") ?? [];
-  const global = queries?.filter((query) => query.scope === "global") ?? [];
+  const { folders } = filing;
+  const entries = (scope: QueryScope) =>
+    entriesOf(
+      folders?.filter((f) => f.scope === scope) ?? [],
+      queries?.filter((query) => query.scope === scope) ?? [],
+      filing.open,
+      filing.opened,
+    );
+  const personal = entries("personal");
+  const global = entries("global");
+  const ready = queries !== undefined && folders !== undefined;
+  const failed =
+    loaded.kind === "failed" ? loaded : filing.loaded.kind === "failed" ? filing.loaded : null;
   const edit = (query: SavedQuery) => {
     setOpen({ kind: "edit", query });
+  };
+  const move = (query: SavedQuery) => {
+    setOpen({ kind: "move", query });
   };
   const remove = (query: SavedQuery) => {
     setOpen({ kind: "delete", query });
   };
+  const onFolderAction = (action: FolderAction) => {
+    setOpen({ kind: "folder", action });
+  };
+  const table = (scopeEntries: Entry<SavedQuery>[]) => (
+    <SavedQueriesTable
+      entries={scopeEntries}
+      onToggle={filing.toggle}
+      onFolderAction={onFolderAction}
+      onEdit={edit}
+      onMove={move}
+      movable={(query) => canMove(folders?.filter((f) => f.scope === query.scope) ?? [], query)}
+      onDelete={remove}
+    />
+  );
   const closeDialog = (nextOpen: boolean) => {
     if (!nextOpen) setOpen({ kind: "none" });
   };
@@ -183,41 +255,51 @@ export function SavedQueriesPage({ user }: { user: Me }) {
             Queries saved to run again, yours first, then those shared with everyone.
           </p>
         </div>
-        <IconButton
-          label="New query"
-          icon={<PlusIcon />}
-          onClick={() => {
-            navigate("/explore");
-          }}
-        />
+        <div className="flex gap-2">
+          <IconButton
+            label="New folder"
+            icon={<FolderPlusIcon />}
+            onClick={() => {
+              onFolderAction({ kind: "new" });
+            }}
+          />
+          <IconButton
+            label="New query"
+            icon={<PlusIcon />}
+            onClick={() => {
+              navigate("/explore");
+            }}
+          />
+        </div>
       </div>
 
-      {loaded.kind === "loading" && <Loading />}
-      {loaded.kind === "failed" && (
+      {failed ? (
         <p role="alert" className="animate-fade-in text-sm text-destructive">
-          Couldn't load saved queries: {loaded.message}
+          Couldn't load saved queries: {failed.message}
         </p>
+      ) : (
+        !ready && <Loading />
       )}
-      {queries?.length === 0 && (
+      {ready && queries.length === 0 && folders.length === 0 && (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           No saved queries yet. Write one in the explorer and save it to find it here.
         </div>
       )}
-      {queries !== undefined && queries.length > 0 && (
+      {ready && (queries.length > 0 || folders.length > 0) && (
         <>
           <ScopeSection
             scope="personal"
             count={personal.length}
             empty="None yet. Queries you save are yours alone until you share them."
           >
-            <SavedQueriesTable queries={personal} onEdit={edit} onDelete={remove} />
+            {table(personal)}
           </ScopeSection>
           <ScopeSection
             scope="global"
             count={global.length}
             empty="None yet. Queries shared with everyone show here."
           >
-            <SavedQueriesTable queries={global} onEdit={edit} onDelete={remove} />
+            {table(global)}
           </ScopeSection>
         </>
       )}
@@ -229,6 +311,30 @@ export function SavedQueriesPage({ user }: { user: Me }) {
           onOpenChange={closeDialog}
           onSaved={(saved) => {
             change(saved.id, saved);
+          }}
+        />
+      )}
+      {open.kind === "move" && (
+        <MoveDialog
+          name={open.query.name}
+          current={open.query.folderId}
+          destinations={destinationsOf(folders?.filter((f) => f.scope === open.query.scope) ?? [])}
+          onOpenChange={closeDialog}
+          onMove={async (folderId) => {
+            const saved = await updateSavedQuery(open.query.id, { folderId });
+            change(saved.id, saved);
+            filing.reveal(saved.folderId);
+          }}
+        />
+      )}
+      {open.kind === "folder" && (
+        <FolderActionDialog
+          user={user}
+          kind="query"
+          action={open.action}
+          filing={filing}
+          onClose={() => {
+            setOpen({ kind: "none" });
           }}
         />
       )}

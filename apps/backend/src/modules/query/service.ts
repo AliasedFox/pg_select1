@@ -19,6 +19,7 @@ import { savedQueries } from "../../schema";
 import { findExplorableConnection } from "../connection/service";
 import { runFdwQuery } from "../explore/fdw";
 import { runQuery } from "../explore/service";
+import { folderFor } from "../folder/service";
 
 // How a saved query's display is kept in its row.
 interface DisplayColumns {
@@ -33,6 +34,7 @@ interface SavedQueryRow extends DisplayColumns {
   sql: string;
   scope: QueryScope;
   fdw: boolean;
+  folderId: string | null;
   ownerId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -109,6 +111,7 @@ function toSavedQuery(row: SavedQueryRow, user: SessionUser): SavedQuery {
     fdw: row.fdw,
     connection: connectionOf(row, user),
     display: displayOf(row),
+    folderId: row.folderId,
     owner: row.owner,
     canEdit: canEdit(row, user),
     createdAt: row.createdAt.toISOString(),
@@ -194,8 +197,8 @@ export async function runSavedQuery(
  * isn't run: a query that fails can be saved to fix later, and a multi-database one can be saved
  * where postgres_fdw isn't there.
  *
- * @throws {HttpError} a 403 when a viewer shares it with everyone, and a 404 when its connection
- *   isn't one `user` can explore.
+ * @throws {HttpError} a 403 when a viewer shares it with everyone, a 404 when its connection
+ *   isn't one `user` can explore, and as {@link folderFor} does for its folder.
  */
 export async function createSavedQuery(
   input: z.output<typeof createSavedQueryRequest>,
@@ -203,6 +206,11 @@ export async function createSavedQuery(
 ): Promise<SavedQuery> {
   ensureCanShare(input.scope, user);
   const place = await placeOf({ fdw: false, connectionId: null }, input, user);
+  const folderId = await folderFor(
+    { kind: "query", scope: input.scope, scopeChanged: false, current: null },
+    input.folderId,
+    user,
+  );
   const created = await db
     .insert(savedQueries)
     .values({
@@ -212,6 +220,7 @@ export async function createSavedQuery(
       scope: input.scope,
       ...place,
       ...displayColumns(input.display),
+      folderId,
       ownerId: user.id,
     })
     .returning({ id: savedQueries.id })
@@ -220,13 +229,14 @@ export async function createSavedQuery(
 }
 
 /**
- * Changes a saved query: its name, description, SQL, where it runs, who sees it or how its
- * result is shown.
+ * Changes a saved query: its name, description, SQL, where it runs, who sees it, how its
+ * result is shown or the folder it's in. Changing who sees it takes it out of its folder, unless
+ * it's moved into one of its new scope at the same time.
  *
  * @throws {HttpError} a 404 when `user` doesn't see it or a new connection isn't one they can
  *   explore, a 403 when they can't change it, when someone other than its owner changes who sees
- *   it, and when a viewer shares it with everyone, and a 400 when it's taken off fdw with no
- *   connection.
+ *   it, and when a viewer shares it with everyone, a 400 when it's taken off fdw with no
+ *   connection, and as {@link folderFor} does for its folder.
  */
 export async function updateSavedQuery(
   id: string,
@@ -249,6 +259,12 @@ export async function updateSavedQuery(
     changes,
     user,
   );
+  const scope = changes.scope ?? row.scope;
+  const folderId = await folderFor(
+    { kind: "query", scope, scopeChanged: scope !== row.scope, current: row.folderId },
+    changes.folderId,
+    user,
+  );
 
   // Every field is written, so `updatedAt` moves even when only where it runs changes.
   await db
@@ -257,9 +273,10 @@ export async function updateSavedQuery(
       name: changes.name ?? row.name,
       description: changes.description === undefined ? row.description : changes.description,
       sql: changes.sql ?? row.sql,
-      scope: changes.scope ?? row.scope,
+      scope,
       ...place,
       ...displayColumns(changes.display ?? displayOf(row)),
+      folderId,
     })
     .where(eq(savedQueries.id, id));
   return answer(id, user);

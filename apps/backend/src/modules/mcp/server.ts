@@ -149,11 +149,12 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "Create dashboard",
       description: `Makes a dashboard, personal unless \`scope\` says global. ${dashboardFields}`,
-      inputSchema: createDashboardRequest,
+      inputSchema: createDashboardRequest.omit({ folderId: true }),
       outputSchema: dashboard,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    async (input) => answer(await createDashboard(input, user)),
+    // Folders are for the web app, so a dashboard made here starts at the top.
+    async (input) => answer(await createDashboard({ ...input, folderId: null }, user)),
   );
 
   server.registerTool(
@@ -165,7 +166,7 @@ export function createMcpServer(user: SessionUser): McpServer {
         "everything on it, so send the whole list, from get_dashboard, to add, remove or move " +
         "one. A null or blank `description` removes it. Only its owner can change its `scope`. " +
         dashboardFields,
-      inputSchema: updateDashboardRequest.extend({ id: dashboardId }),
+      inputSchema: updateDashboardRequest.omit({ folderId: true }).extend({ id: dashboardId }),
       outputSchema: dashboard,
       annotations: {
         readOnlyHint: false,
@@ -236,7 +237,8 @@ export function createMcpServer(user: SessionUser): McpServer {
       outputSchema: savedQuery,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    async (input) => answer(await createSavedQuery({ ...input, scope: "personal" }, user)),
+    async (input) =>
+      answer(await createSavedQuery({ ...input, scope: "personal", folderId: null }, user)),
   );
 
   server.registerTool(

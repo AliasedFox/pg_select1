@@ -1,5 +1,5 @@
-import type { DashboardSummary, Me } from "@pg_select1/shared";
-import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
+import type { DashboardSummary, Me, QueryScope } from "@pg_select1/shared";
+import { FolderPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
@@ -21,10 +21,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { MoveDialog } from "@/folders/FolderDialogs";
+import { type FolderAction, FolderActionDialog, FolderRow } from "@/folders/FolderRows";
+import { canMove, destinationsOf, type Entry, entriesOf, indentOf } from "@/folders/tree";
+import { useFolders } from "@/folders/useFolders";
 import { type Loaded, useLoaded } from "@/lib/loaded";
+import { cn } from "@/lib/utils";
 import { navigate } from "@/router";
 
-import { dashboardPath, fetchDashboards } from "./api";
+import { dashboardPath, fetchDashboards, updateDashboard } from "./api";
 import { DeleteDashboardDialog, EditDashboardDialog, NewDashboardDialog } from "./DashboardDialogs";
 
 // The one dialog open at a time.
@@ -32,17 +37,28 @@ type Open =
   | { kind: "none" }
   | { kind: "new" }
   | { kind: "edit"; dashboard: DashboardSummary }
-  | { kind: "delete"; dashboard: DashboardSummary };
+  | { kind: "move"; dashboard: DashboardSummary }
+  | { kind: "delete"; dashboard: DashboardSummary }
+  | { kind: "folder"; action: FolderAction };
 
-// One scope's dashboards, as a table. Its columns are fixed widths, so the personal and global
-// tables line up one above the other.
+// One scope's folders and dashboards, as a table, each folder's dashboards under it while it's
+// open. Its columns are fixed widths, so the personal and global tables line up one above the
+// other.
 function DashboardsTable({
-  dashboards,
+  entries,
+  onToggle,
+  onFolderAction,
   onEdit,
+  onMove,
+  movable,
   onDelete,
 }: {
-  dashboards: DashboardSummary[];
+  entries: Entry<DashboardSummary>[];
+  onToggle: (id: string) => void;
+  onFolderAction: (action: FolderAction) => void;
   onEdit: (dashboard: DashboardSummary) => void;
+  onMove: (dashboard: DashboardSummary) => void;
+  movable: (dashboard: DashboardSummary) => boolean;
   onDelete: (dashboard: DashboardSummary) => void;
 }) {
   return (
@@ -58,75 +74,104 @@ function DashboardsTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {dashboards.map((dashboard) => (
-          <TableRow key={dashboard.id}>
-            <TableCell className="break-words whitespace-normal">
-              <a
-                href={dashboardPath(dashboard.id)}
-                className="font-medium underline-offset-4 hover:underline"
-                onClick={(event: MouseEvent) => {
-                  event.preventDefault();
-                  navigate(dashboardPath(dashboard.id));
-                }}
-              >
-                {dashboard.name}
-              </a>
-              {dashboard.description && (
-                <p className="line-clamp-2 text-xs text-muted-foreground">
-                  {dashboard.description}
-                </p>
-              )}
-            </TableCell>
-            <TableCell className="text-muted-foreground tabular-nums">
-              {dashboard.itemCount}
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              <time dateTime={dashboard.updatedAt}>
-                {new Date(dashboard.updatedAt).toLocaleDateString(undefined, {
-                  dateStyle: "medium",
-                })}
-              </time>
-            </TableCell>
-            <TableCell>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label={`Actions for ${dashboard.name}`}>
-                    <MoreHorizontalIcon />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={() => {
+        {entries.map((entry) => {
+          if (entry.kind === "folder") {
+            return (
+              <FolderRow
+                key={entry.folder.id}
+                entry={entry}
+                span={3}
+                onToggle={onToggle}
+                onAction={onFolderAction}
+              />
+            );
+          }
+          const { item: dashboard } = entry;
+          return (
+            <TableRow key={dashboard.id} className={cn(entry.fresh && "animate-fade-in")}>
+              <TableCell className="break-words whitespace-normal">
+                <div style={indentOf(entry.depth)}>
+                  <a
+                    href={dashboardPath(dashboard.id)}
+                    className="font-medium underline-offset-4 hover:underline"
+                    onClick={(event: MouseEvent) => {
+                      event.preventDefault();
                       navigate(dashboardPath(dashboard.id));
                     }}
                   >
-                    Open
-                  </DropdownMenuItem>
-                  {dashboard.canEdit && (
-                    <>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          onEdit(dashboard);
-                        }}
-                      >
-                        Edit details
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => {
-                          onDelete(dashboard);
-                        }}
-                      >
-                        Delete
-                      </DropdownMenuItem>
-                    </>
+                    {dashboard.name}
+                  </a>
+                  {dashboard.description && (
+                    <p className="line-clamp-2 text-xs text-muted-foreground">
+                      {dashboard.description}
+                    </p>
                   )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </TableCell>
-          </TableRow>
-        ))}
+                </div>
+              </TableCell>
+              <TableCell className="text-muted-foreground tabular-nums">
+                {dashboard.itemCount}
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                <time dateTime={dashboard.updatedAt}>
+                  {new Date(dashboard.updatedAt).toLocaleDateString(undefined, {
+                    dateStyle: "medium",
+                  })}
+                </time>
+              </TableCell>
+              <TableCell>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Actions for ${dashboard.name}`}
+                    >
+                      <MoreHorizontalIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        navigate(dashboardPath(dashboard.id));
+                      }}
+                    >
+                      Open
+                    </DropdownMenuItem>
+                    {dashboard.canEdit && (
+                      <>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            onEdit(dashboard);
+                          }}
+                        >
+                          Edit details
+                        </DropdownMenuItem>
+                        {movable(dashboard) && (
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              onMove(dashboard);
+                            }}
+                          >
+                            Move to folder…
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => {
+                            onDelete(dashboard);
+                          }}
+                        >
+                          Delete
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );
@@ -134,12 +179,14 @@ function DashboardsTable({
 
 /**
  * Lists the dashboards the signed-in user sees, by title: their own personal ones first, then
- * everyone's global ones. A new one is made here and opens on its own page, where its queries are added;
- * its title, description and who sees it are changed here too, and it can be deleted, by those
- * who can change it.
+ * everyone's global ones, in folders of their scope or at the top. A new one is made here and
+ * opens on its own page, where its queries are added; its title, description, who sees it and
+ * its folder are changed here too, and it can be deleted, by those who can change it. Folders
+ * are made here, personal or global for good, and renamed, moved and, once empty, deleted.
  */
 export function DashboardsPage({ user }: { user: Me }) {
   const loaded = useLoaded(fetchDashboards);
+  const filing = useFolders("dashboard");
   // What was changed or deleted here since it loaded, over what loaded.
   const [changed, setChanged] = useState<Map<string, DashboardSummary | null>>(new Map());
   const [open, setOpen] = useState<Open>({ kind: "none" });
@@ -148,14 +195,44 @@ export function DashboardsPage({ user }: { user: Me }) {
   const change = (id: string, dashboard: DashboardSummary | null) => {
     setChanged((current) => new Map(current).set(id, dashboard));
   };
-  const personal = dashboards?.filter((dashboard) => dashboard.scope === "personal") ?? [];
-  const global = dashboards?.filter((dashboard) => dashboard.scope === "global") ?? [];
+  const { folders } = filing;
+  const entries = (scope: QueryScope) =>
+    entriesOf(
+      folders?.filter((f) => f.scope === scope) ?? [],
+      dashboards?.filter((dashboard) => dashboard.scope === scope) ?? [],
+      filing.open,
+      filing.opened,
+    );
+  const personal = entries("personal");
+  const global = entries("global");
+  const ready = dashboards !== undefined && folders !== undefined;
+  const failed =
+    loaded.kind === "failed" ? loaded : filing.loaded.kind === "failed" ? filing.loaded : null;
   const edit = (dashboard: DashboardSummary) => {
     setOpen({ kind: "edit", dashboard });
+  };
+  const move = (dashboard: DashboardSummary) => {
+    setOpen({ kind: "move", dashboard });
   };
   const remove = (dashboard: DashboardSummary) => {
     setOpen({ kind: "delete", dashboard });
   };
+  const onFolderAction = (action: FolderAction) => {
+    setOpen({ kind: "folder", action });
+  };
+  const table = (scopeEntries: Entry<DashboardSummary>[]) => (
+    <DashboardsTable
+      entries={scopeEntries}
+      onToggle={filing.toggle}
+      onFolderAction={onFolderAction}
+      onEdit={edit}
+      onMove={move}
+      movable={(dashboard) =>
+        canMove(folders?.filter((f) => f.scope === dashboard.scope) ?? [], dashboard)
+      }
+      onDelete={remove}
+    />
+  );
   const closeDialog = (nextOpen: boolean) => {
     if (!nextOpen) setOpen({ kind: "none" });
   };
@@ -170,41 +247,51 @@ export function DashboardsPage({ user }: { user: Me }) {
             those shared with everyone.
           </p>
         </div>
-        <IconButton
-          label="New dashboard"
-          icon={<PlusIcon />}
-          onClick={() => {
-            setOpen({ kind: "new" });
-          }}
-        />
+        <div className="flex gap-2">
+          <IconButton
+            label="New folder"
+            icon={<FolderPlusIcon />}
+            onClick={() => {
+              onFolderAction({ kind: "new" });
+            }}
+          />
+          <IconButton
+            label="New dashboard"
+            icon={<PlusIcon />}
+            onClick={() => {
+              setOpen({ kind: "new" });
+            }}
+          />
+        </div>
       </div>
 
-      {loaded.kind === "loading" && <Loading />}
-      {loaded.kind === "failed" && (
+      {failed ? (
         <p role="alert" className="animate-fade-in text-sm text-destructive">
-          Couldn't load dashboards: {loaded.message}
+          Couldn't load dashboards: {failed.message}
         </p>
+      ) : (
+        !ready && <Loading />
       )}
-      {dashboards?.length === 0 && (
+      {ready && dashboards.length === 0 && folders.length === 0 && (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           No dashboards yet. Make one to see the rows of several saved queries on one page.
         </div>
       )}
-      {dashboards !== undefined && dashboards.length > 0 && (
+      {ready && (dashboards.length > 0 || folders.length > 0) && (
         <>
           <ScopeSection
             scope="personal"
             count={personal.length}
             empty="None yet. Dashboards you make are yours alone until you share them."
           >
-            <DashboardsTable dashboards={personal} onEdit={edit} onDelete={remove} />
+            {table(personal)}
           </ScopeSection>
           <ScopeSection
             scope="global"
             count={global.length}
             empty="None yet. Dashboards shared with everyone show here."
           >
-            <DashboardsTable dashboards={global} onEdit={edit} onDelete={remove} />
+            {table(global)}
           </ScopeSection>
         </>
       )}
@@ -225,6 +312,32 @@ export function DashboardsPage({ user }: { user: Me }) {
           onOpenChange={closeDialog}
           onSaved={(saved) => {
             change(saved.id, saved);
+          }}
+        />
+      )}
+      {open.kind === "move" && (
+        <MoveDialog
+          name={open.dashboard.name}
+          current={open.dashboard.folderId}
+          destinations={destinationsOf(
+            folders?.filter((f) => f.scope === open.dashboard.scope) ?? [],
+          )}
+          onOpenChange={closeDialog}
+          onMove={async (folderId) => {
+            const saved = await updateDashboard(open.dashboard.id, { folderId });
+            change(saved.id, saved);
+            filing.reveal(saved.folderId);
+          }}
+        />
+      )}
+      {open.kind === "folder" && (
+        <FolderActionDialog
+          user={user}
+          kind="dashboard"
+          action={open.action}
+          filing={filing}
+          onClose={() => {
+            setOpen({ kind: "none" });
           }}
         />
       )}

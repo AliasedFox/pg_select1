@@ -45,6 +45,9 @@ const queryDisplays = ["table", "chart", "number"] as const;
 /** How a chart of a saved query's result draws it: as bars, a line, an area or a pie. */
 const chartKinds = ["bar", "line", "area", "pie"] as const;
 
+/** What a folder holds: saved queries, or dashboards. */
+const folderKinds = ["query", "dashboard"] as const;
+
 /** What happened to a connection's foreign tables in `pg_select1_fdw`: built, or dropped. */
 const fdwActions = ["build", "drop"] as const;
 
@@ -185,11 +188,42 @@ export const connections = snakeCase.table(
 );
 
 /**
+ * A folder of saved queries or of dashboards, as `kind` says, in another folder of the same kind
+ * and scope (`parentId`), or at the top. Who sees it and who can change it go as for what it
+ * holds, and its scope is set as it's made, never changed: a personal folder holds only its
+ * owner's personal queries or dashboards, and a global one only global ones. Only an empty one
+ * is deleted, so deleting a folder never takes what's in it; were one deleted all the same, what
+ * was in it would go to the top.
+ */
+export const folders = snakeCase.table(
+  "folders",
+  {
+    id: id(),
+    name: text().notNull(),
+    kind: text({ enum: folderKinds }).notNull(),
+    scope: text({ enum: queryScopes }).notNull(),
+    parentId: uuid(),
+    ownerId: uuid(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("folders_owner_id_idx").on(t.ownerId),
+    index("folders_parent_id_idx").on(t.parentId),
+    references("folders_parent_id_fkey", t.parentId, t.id, "set null"),
+    references("folders_owner_id_fkey", t.ownerId, users.id, "set null"),
+    oneOf("folders", "kind", folderKinds),
+    oneOf("folders", "scope", queryScopes),
+  ],
+);
+
+/**
  * A query someone saved to run again. A personal one goes with its owner; a global one stays
  * when its owner is deleted, with no owner (`src/modules/user/service.ts` deletes the personal
  * ones first). It runs on its connection, or on every connection at once when `fdw` is set,
  * which takes none (`docs/queries.md`); deleting its connection leaves it with none, to run on
- * another. Its result is shown as `display` says, and `chartKind` is set only for a chart.
+ * another. Its result is shown as `display` says, and `chartKind` is set only for a chart. It's
+ * in a folder of queries of its scope, or at the top without one.
  */
 export const savedQueries = snakeCase.table(
   "saved_queries",
@@ -203,6 +237,7 @@ export const savedQueries = snakeCase.table(
     connectionId: uuid(),
     display: text({ enum: queryDisplays }).notNull().default("table"),
     chartKind: text({ enum: chartKinds }),
+    folderId: uuid(),
     ownerId: uuid(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -210,7 +245,9 @@ export const savedQueries = snakeCase.table(
   (t) => [
     index("saved_queries_owner_id_idx").on(t.ownerId),
     index("saved_queries_connection_id_idx").on(t.connectionId),
+    index("saved_queries_folder_id_idx").on(t.folderId),
     references("saved_queries_owner_id_fkey", t.ownerId, users.id, "set null"),
+    references("saved_queries_folder_id_fkey", t.folderId, folders.id, "set null"),
     references("saved_queries_connection_id_fkey", t.connectionId, connections.id, "set null"),
     oneOf("saved_queries", "scope", queryScopes),
     oneOf("saved_queries", "display", queryDisplays),
@@ -222,7 +259,8 @@ export const savedQueries = snakeCase.table(
 /**
  * Saved queries shown together, one under another. Who sees it and who can change it go as for
  * a saved query, and so does what happens to it when its owner is deleted. Its queries run again
- * every `refreshMinutes` while it's open, or only when asked to without it.
+ * every `refreshMinutes` while it's open, or only when asked to without it. Like a saved query,
+ * it's in a folder of dashboards of its scope, or at the top.
  */
 export const dashboards = snakeCase.table(
   "dashboards",
@@ -232,13 +270,16 @@ export const dashboards = snakeCase.table(
     description: text(),
     scope: text({ enum: queryScopes }).notNull().default("personal"),
     refreshMinutes: integer(),
+    folderId: uuid(),
     ownerId: uuid(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("dashboards_owner_id_idx").on(t.ownerId),
+    index("dashboards_folder_id_idx").on(t.folderId),
     references("dashboards_owner_id_fkey", t.ownerId, users.id, "set null"),
+    references("dashboards_folder_id_fkey", t.folderId, folders.id, "set null"),
     oneOf("dashboards", "scope", queryScopes),
   ],
 );
@@ -313,6 +354,7 @@ export const tables = {
   accounts,
   verifications,
   connections,
+  folders,
   savedQueries,
   dashboards,
   dashboardItems,
@@ -322,6 +364,9 @@ export const tables = {
 
 /** The relations `db.query` follows, as in `with: { owner: true }`. */
 export const relations = defineRelations(tables, (r) => ({
+  folders: {
+    owner: r.one.users({ from: r.folders.ownerId, to: r.users.id }),
+  },
   savedQueries: {
     owner: r.one.users({ from: r.savedQueries.ownerId, to: r.users.id }),
     connection: r.one.connections({ from: r.savedQueries.connectionId, to: r.connections.id }),

@@ -13,6 +13,7 @@ import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { dashboardItems, dashboards } from "../../schema";
+import { folderFor } from "../folder/service";
 import { findVisibleSavedQueries } from "../query/service";
 
 interface DashboardRow {
@@ -21,6 +22,7 @@ interface DashboardRow {
   description: string | null;
   scope: QueryScope;
   refreshMinutes: number | null;
+  folderId: string | null;
   ownerId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -85,6 +87,7 @@ function toSummary(
     scope: row.scope,
     itemCount: queryIds(items).length,
     refreshMinutes: row.refreshMinutes,
+    folderId: row.folderId,
     owner: row.owner,
     canEdit: canEdit(row, user),
     createdAt: row.createdAt.toISOString(),
@@ -177,7 +180,7 @@ export async function getDashboard(id: string, user: SessionUser): Promise<Dashb
  * Makes a dashboard for `user`, with the saved queries and titles in `input.items` on it, if any.
  *
  * @throws {HttpError} a 403 when a viewer shares it with everyone, a 404 when a query isn't one
- *   `user` sees, and a 400 when a query is on it twice.
+ *   `user` sees, a 400 when a query is on it twice, and as {@link folderFor} does for its folder.
  */
 export async function createDashboard(
   input: z.output<typeof createDashboardRequest>,
@@ -185,6 +188,11 @@ export async function createDashboard(
 ): Promise<Dashboard> {
   ensureCanShare(input.scope, user);
   await ensureCanAdd(input.items, user);
+  const folderId = await folderFor(
+    { kind: "dashboard", scope: input.scope, scopeChanged: false, current: null },
+    input.folderId,
+    user,
+  );
   const id = await db.transaction(async (tx) => {
     const created = await tx
       .insert(dashboards)
@@ -193,6 +201,7 @@ export async function createDashboard(
         description: input.description ?? null,
         scope: input.scope,
         refreshMinutes: input.refreshMinutes,
+        folderId,
         ownerId: user.id,
       })
       .returning({ id: dashboards.id })
@@ -207,11 +216,14 @@ export async function createDashboard(
 
 /**
  * Changes a dashboard: its title, description, who sees it, how often it runs its queries again,
- * or its queries and titles, which `items` replaces in the order given.
+ * its queries and titles, which `items` replaces in the order given, or the folder it's in.
+ * Changing who sees it takes it out of its folder, unless it's moved into one of its new scope
+ * at the same time.
  *
  * @throws {HttpError} a 404 when `user` doesn't see it or a new query isn't one they see, a 400
- *   when a query is added that's on it already, and a 403 when they can't change it, when
- *   someone other than its owner changes who sees it, and when a viewer shares it with everyone.
+ *   when a query is added that's on it already, a 403 when they can't change it, when someone
+ *   other than its owner changes who sees it, and when a viewer shares it with everyone, and as
+ *   {@link folderFor} does for its folder.
  */
 export async function updateDashboard(
   id: string,
@@ -234,6 +246,12 @@ export async function updateDashboard(
     const current = (await itemsOf([id])).get(id) ?? [];
     await ensureCanAdd(items, user, queryIds(current));
   }
+  const scope = changes.scope ?? row.scope;
+  const folderId = await folderFor(
+    { kind: "dashboard", scope, scopeChanged: scope !== row.scope, current: row.folderId },
+    changes.folderId,
+    user,
+  );
 
   await db.transaction(async (tx) => {
     // Every field is written, so `updatedAt` moves even when only the queries change.
@@ -242,9 +260,10 @@ export async function updateDashboard(
       .set({
         name: changes.name ?? row.name,
         description: changes.description === undefined ? row.description : changes.description,
-        scope: changes.scope ?? row.scope,
+        scope,
         refreshMinutes:
           changes.refreshMinutes === undefined ? row.refreshMinutes : changes.refreshMinutes,
+        folderId,
       })
       .where(eq(dashboards.id, id));
     if (items) {

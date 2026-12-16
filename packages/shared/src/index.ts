@@ -533,6 +533,70 @@ export const queryScope = z.enum(["personal", "global"]);
 /** One of the {@link queryScope}s. */
 export type QueryScope = z.infer<typeof queryScope>;
 
+/** What a folder holds: saved queries (`query`), or dashboards (`dashboard`). */
+export const folderKind = z.enum(["query", "dashboard"]);
+
+/** One of the {@link folderKind}s. */
+export type FolderKind = z.infer<typeof folderKind>;
+
+/**
+ * A folder of saved queries or of dashboards, as `GET /api/folders` answers it: what it holds,
+ * who sees it, as for what's in it, and the folder it's in, `null` at the top. Its scope is set
+ * as it's made and never changes: a personal folder holds its owner's personal queries or
+ * dashboards, a global one global ones. `owner` is who made it, `null` once they've been
+ * deleted, and `canEdit` whether the caller can rename, move or delete it and put things in it.
+ */
+export const folder = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: folderKind,
+  scope: queryScope,
+  parentId: z.string().nullable(),
+  owner: z.object({ id: z.string(), name: z.string() }).nullable(),
+  canEdit: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+/** A folder, as {@link folder} parses it. */
+export type Folder = z.infer<typeof folder>;
+
+/** What `GET /api/folders` answers: the folders the caller sees, of both kinds, by name. */
+export const folderList = z.object({ folders: z.array(folder) });
+
+const folderName = z.string().trim().min(1, "Give the folder a name").max(200);
+
+// The folder something is in, or `null` for the top.
+const folderId = z.uuid({ message: "There's no such folder" }).nullable();
+
+/**
+ * The body of `POST /api/folders`: a folder to make for saved queries or for dashboards, in
+ * `parentId`, a folder of the same kind and scope, or at the top. `scope` has no default, since
+ * it can't be changed afterwards.
+ */
+export const createFolderRequest = z.object({
+  name: folderName,
+  kind: folderKind,
+  scope: queryScope,
+  parentId: folderId.default(null),
+});
+
+/** A folder to make, as {@link createFolderRequest} takes it. */
+export type CreateFolderRequest = z.input<typeof createFolderRequest>;
+
+/**
+ * The body of `PATCH /api/folders/:id`: a new name, or another folder to move it into, of the
+ * same kind and scope and not inside it, `null` for the top. What it holds and who sees it don't
+ * change.
+ */
+export const updateFolderRequest = z.object({
+  name: folderName.optional(),
+  parentId: folderId.optional(),
+});
+
+/** A change to a folder, as {@link updateFolderRequest} takes it. */
+export type UpdateFolderRequest = z.input<typeof updateFolderRequest>;
+
 /** The kinds of chart a result can be drawn as: bars, a line, the area under a line, or a pie. */
 export const chartKind = z.enum(["bar", "line", "area", "pie"]);
 
@@ -560,8 +624,9 @@ export type QueryDisplayType = QueryDisplay["type"];
  * A saved query as `GET /api/saved-queries` answers it: its SQL, where it runs, who sees it and
  * how its result is shown. It runs on `connection`, or on every connection at once, through
  * postgres_fdw, when `fdw` is set, with `connection` `null`. `connection` is `null` too when it
- * was deleted or isn't one the caller can explore. `owner` is who saved it, `null` once they've
- * been deleted, and `canEdit` whether the caller can change or delete it.
+ * was deleted or isn't one the caller can explore. `folderId` is the folder of queries it's in,
+ * `null` at the top. `owner` is who saved it, `null` once they've been deleted, and `canEdit`
+ * whether the caller can change or delete it.
  */
 export const savedQuery = z.object({
   id: z.string(),
@@ -572,6 +637,7 @@ export const savedQuery = z.object({
   fdw: z.boolean(),
   connection: explorableConnection.nullable(),
   display: queryDisplay,
+  folderId: z.string().nullable(),
   owner: z.object({ id: z.string(), name: z.string() }).nullable(),
   canEdit: z.boolean(),
   createdAt: z.iso.datetime(),
@@ -641,9 +707,12 @@ export const savedQueryFields = z.object({
 /**
  * The body of `POST /api/saved-queries`: a query to save, on `connectionId`, or on every
  * connection at once when `fdw` is set, with no `connectionId`. It's personal unless `scope`
- * says global, and shown as a table unless `display` says otherwise.
+ * says global, shown as a table unless `display` says otherwise, and at the top unless
+ * `folderId` is a folder of queries of its scope.
  */
-export const createSavedQueryRequest = checkSavedQueryPlace(savedQueryFields);
+export const createSavedQueryRequest = checkSavedQueryPlace(
+  savedQueryFields.extend({ folderId: folderId.default(null) }),
+);
 
 /** A query to save, as {@link createSavedQueryRequest} takes it. */
 export type CreateSavedQueryRequest = z.input<typeof createSavedQueryRequest>;
@@ -665,9 +734,13 @@ export const savedQueryChanges = z.object({
 /**
  * The body of `PATCH /api/saved-queries/:id`: the fields to change. A blank or `null`
  * `description` removes it. Setting `fdw` takes the query off its connection; unsetting it
- * takes a `connectionId` to run on.
+ * takes a `connectionId` to run on. `folderId` moves it into a folder of queries of its scope,
+ * or to the top with `null`; changing its `scope` takes it out of its folder, unless `folderId`
+ * gives one of its new scope.
  */
-export const updateSavedQueryRequest = checkFdwHasNoConnection(savedQueryChanges);
+export const updateSavedQueryRequest = checkFdwHasNoConnection(
+  savedQueryChanges.extend({ folderId: folderId.optional() }),
+);
 
 /** A change to a saved query, as {@link updateSavedQueryRequest} takes it. */
 export type UpdateSavedQueryRequest = z.input<typeof updateSavedQueryRequest>;
@@ -700,8 +773,9 @@ export type DashboardRefreshMinutes = (typeof DASHBOARD_REFRESH_MINUTES)[number]
 /**
  * A dashboard as `GET /api/dashboards` answers it: its title, description and who sees it, as
  * for a saved query, how many queries are on it, titles aside, and how often it runs them again
- * by itself while it's open, in minutes, `null` for only when asked. `owner` is who made it,
- * `null` once they've been deleted, and `canEdit` whether the caller can change or delete it.
+ * by itself while it's open, in minutes, `null` for only when asked. `folderId` is the folder of
+ * dashboards it's in, `null` at the top. `owner` is who made it, `null` once they've been
+ * deleted, and `canEdit` whether the caller can change or delete it.
  */
 export const dashboardSummary = z.object({
   id: z.string(),
@@ -710,6 +784,7 @@ export const dashboardSummary = z.object({
   scope: queryScope,
   itemCount: z.number().int(),
   refreshMinutes: z.number().int().nullable(),
+  folderId: z.string().nullable(),
   owner: z.object({ id: z.string(), name: z.string() }).nullable(),
   canEdit: z.boolean(),
   createdAt: z.iso.datetime(),
@@ -761,7 +836,8 @@ const dashboardRefresh = z
 /**
  * The body of `POST /api/dashboards`: a dashboard to make, personal unless `scope` says global,
  * with the saved queries and titles on it, if any yet, first one first, each query once. It runs
- * its queries again only when asked unless `refreshMinutes` says how often.
+ * its queries again only when asked unless `refreshMinutes` says how often, and it's at the top
+ * unless `folderId` is a folder of dashboards of its scope.
  */
 export const createDashboardRequest = z.object({
   name: dashboardName,
@@ -769,6 +845,7 @@ export const createDashboardRequest = z.object({
   scope: queryScope.default("personal"),
   refreshMinutes: dashboardRefresh.default(null),
   items: dashboardItems.default([]),
+  folderId: folderId.default(null),
 });
 
 /** A dashboard to make, as {@link createDashboardRequest} takes it. */
@@ -778,7 +855,8 @@ export type CreateDashboardRequest = z.input<typeof createDashboardRequest>;
  * The body of `PATCH /api/dashboards/:id`: the fields to change. `items`, when given, replaces
  * every query and title on it, in the order given, so it's how they're added, removed and moved;
  * a query that's on it already can't be added again. A blank or `null` `description` removes it,
- * and a `null` `refreshMinutes` has it run its queries again only when asked.
+ * and a `null` `refreshMinutes` has it run its queries again only when asked. `folderId` moves it
+ * as it moves a saved query, and changing its `scope` takes it out of its folder the same way.
  */
 export const updateDashboardRequest = z.object({
   name: dashboardName.optional(),
@@ -786,6 +864,7 @@ export const updateDashboardRequest = z.object({
   scope: queryScope.optional(),
   refreshMinutes: dashboardRefresh.optional(),
   items: dashboardItems.optional(),
+  folderId: folderId.optional(),
 });
 
 /** A change to a dashboard, as {@link updateDashboardRequest} takes it. */
