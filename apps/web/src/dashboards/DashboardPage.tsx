@@ -245,7 +245,7 @@ function QueryItem({
   return (
     <section
       aria-label={query.name}
-      className={`group/item grid min-w-0 content-start gap-3 ${isNumber ? "sm:col-span-1" : "sm:col-span-3"}`}
+      className={`group/item grid min-w-0 gap-3 ${isNumber ? "grid-rows-[1fr_auto] sm:col-span-1" : "content-start sm:col-span-3"}`}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">

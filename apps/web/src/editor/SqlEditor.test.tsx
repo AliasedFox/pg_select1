@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 
+import { completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
@@ -68,12 +69,17 @@ function setup(initial?: string) {
   return { user, box, sql };
 }
 
-// The completions offered, once they're there for what was typed, a moment after typing stops,
-// and can be taken, a moment later still (CodeMirror's `interactionDelay`, so a keystroke meant
-// for the SQL doesn't take one that just opened).
+// The completions offered, once they're there for what was typed, and can be taken, a moment
+// later still (CodeMirror's `interactionDelay`, so a keystroke meant for the SQL doesn't take one
+// that just opened). Until then the list for what was typed before can still be showing,
+// disabled, so it's waited for rather than given a fixed time, which a busy run can outlast.
 async function offered(): Promise<(string | undefined)[]> {
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  const list = await screen.findByRole("listbox");
+  const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "SQL" }));
+  await waitFor(() => {
+    expect(view && completionStatus(view.state)).toBe("active");
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const list = screen.getByRole("listbox");
   return within(list)
     .getAllByRole("option")
     .map((o) => o.querySelector(".cm-completionLabel")?.textContent);
