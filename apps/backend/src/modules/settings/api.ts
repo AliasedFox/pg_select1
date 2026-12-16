@@ -1,6 +1,6 @@
 import { updateSettingsRequest } from "@pg_select1/shared";
 
-import { type Endpoint, parseRequest } from "../../endpoint";
+import { type Endpoint, parseRequest, readBody } from "../../endpoint";
 import { scheduleCatalogRefresh } from "../explore/catalog";
 import { readSettings, updateSettings } from "./service";
 
@@ -13,18 +13,18 @@ export const endpoints: Endpoint[] = [
     method: "get",
     path: "/api/settings",
     access: "admin",
-    handler: async (_req, res) => {
-      res.json(await readSettings());
+    handler: async (c) => {
+      return c.json(await readSettings());
     },
   },
   {
     method: "patch",
     path: "/api/settings",
     access: "admin",
-    handler: async (req, res) => {
-      const settings = await updateSettings(parseRequest(updateSettingsRequest, req.body));
+    handler: async (c) => {
+      const settings = await updateSettings(parseRequest(updateSettingsRequest, await readBody(c)));
       await scheduleCatalogRefresh(settings.catalogRefreshMinutes);
-      res.json(settings);
+      return c.json(settings);
     },
   },
 ];

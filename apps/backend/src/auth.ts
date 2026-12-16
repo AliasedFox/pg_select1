@@ -1,8 +1,5 @@
-import type { IncomingHttpHeaders } from "node:http";
-
 import { MIN_PASSWORD_LENGTH, type Role, role, type Theme, theme } from "@pg_select1/shared";
 import { betterAuth } from "better-auth";
-import { fromNodeHeaders } from "better-auth/node";
 import { Pool } from "pg";
 
 import { readEnv } from "./env";
@@ -100,8 +97,8 @@ export interface SessionUser {
 }
 
 /** Answers who sent a request, from its session cookie, or `null` when nobody is signed in. */
-export async function getSessionUser(headers: IncomingHttpHeaders): Promise<SessionUser | null> {
-  const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) });
+export async function getSessionUser(headers: Headers): Promise<SessionUser | null> {
+  const session = await auth.api.getSession({ headers });
   if (!session) return null;
   const { id, email, name } = session.user;
   return {

@@ -1,6 +1,6 @@
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 
-import type { Endpoint } from "../../endpoint";
+import { type Endpoint, MAX_BODY_BYTES } from "../../endpoint";
 import { createMcpServer } from "./server";
 
 /**
@@ -15,27 +15,27 @@ export const endpoints: Endpoint[] = [
     method: "post",
     path: "/api/mcp",
     access: "user",
-    handler: async (req, res, user) => {
+    handler: async (c, user) => {
       const server = createMcpServer(user);
-      const transport = new StreamableHTTPServerTransport({
+      const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
-      });
-      res.on("close", () => {
-        void transport.close();
-        void server.close();
+        maxRequestBodySize: MAX_BODY_BYTES,
       });
       await server.connect(transport);
-      // `express.json()` has already read the body, so it's handed over parsed.
-      await transport.handleRequest(req, res, req.body);
+      // With JSON answers, the response is whole by the time it's handed back, so the server
+      // has nothing left to send.
+      try {
+        return await transport.handleRequest(c.req.raw);
+      } finally {
+        await server.close();
+      }
     },
   },
   ...(["get", "delete"] as const).map((method): Endpoint => ({
     method,
     path: "/api/mcp",
     access: "public",
-    handler: (_req, res) => {
-      res.status(405).set("allow", "POST").json({ error: "Method not allowed" });
-    },
+    handler: (c) => c.json({ error: "Method not allowed" }, 405, { allow: "POST" }),
   })),
 ];

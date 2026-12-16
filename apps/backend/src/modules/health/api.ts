@@ -7,9 +7,9 @@ export const endpoints: Endpoint[] = [
     method: "get",
     path: "/health",
     access: "public",
-    handler: async (_req, res) => {
+    handler: async (c) => {
       const health = await checkHealth();
-      res.status(health.status === "ok" ? 200 : 503).json(health);
+      return c.json(health, health.status === "ok" ? 200 : 503);
     },
   },
 ];

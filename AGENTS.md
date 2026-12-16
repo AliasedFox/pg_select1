@@ -20,7 +20,7 @@ pg_select1 is an open-source explorer and alerting tool for PostgreSQL databases
 TypeScript on Bun, as runtime and package manager: `bun install`, `bun add`, `bun run`, never npm, yarn or pnpm; commit `bun.lock`.
 
 - Frontend: React with Vite, Tailwind CSS v4 and shadcn/ui, CodeMirror for the SQL editor, TanStack Table and Virtual for results
-- Backend: Express, Zod, Drizzle ORM 1.0 (release candidate for now) on PostgreSQL, `pg` for target databases, postgres_fdw (optional) for fdw queries across them, pg-boss for background jobs, Better Auth for sign-in
+- Backend: Hono, Zod, Drizzle ORM 1.0 (release candidate for now) on PostgreSQL, `pg` for target databases, postgres_fdw (optional) for fdw queries across them, pg-boss for background jobs, Better Auth for sign-in
 - Shipping: one process serves the API and the web app, as a Docker image and as `bun build --compile` executables
 
 `docs/stack.md` has the full list and where each lives.

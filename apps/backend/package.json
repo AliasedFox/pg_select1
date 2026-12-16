@@ -18,7 +18,7 @@
     "@pg_select1/shared": "workspace:*",
     "better-auth": "^1.7.25",
     "drizzle-orm": "1.0.0-rc.6",
-    "express": "^5.3.0",
+    "hono": "^5.0.3",
     "pg": "^8.23.1",
     "pg-boss": "^12.38.2",
     "pg-cursor": "^2.22.1",
@@ -26,7 +26,6 @@
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.1",
-    "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
     "@types/pg-cursor": "^2.7.2",

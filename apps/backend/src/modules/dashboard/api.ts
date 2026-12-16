@@ -1,7 +1,7 @@
 import { createDashboardRequest, updateDashboardRequest } from "@pg_select1/shared";
 import { z } from "zod";
 
-import { type Endpoint, parseRequest } from "../../endpoint";
+import { type Endpoint, parseRequest, readBody } from "../../endpoint";
 import {
   createDashboard,
   deleteDashboard,
@@ -22,46 +22,46 @@ export const endpoints: Endpoint[] = [
     method: "get",
     path: "/api/dashboards",
     access: "user",
-    handler: async (_req, res, user) => {
-      res.json({ dashboards: await listDashboards(user) });
+    handler: async (c, user) => {
+      return c.json({ dashboards: await listDashboards(user) });
     },
   },
   {
     method: "post",
     path: "/api/dashboards",
     access: "user",
-    handler: async (req, res, user) => {
-      const input = parseRequest(createDashboardRequest, req.body);
-      res.status(201).json(await createDashboard(input, user));
+    handler: async (c, user) => {
+      const input = parseRequest(createDashboardRequest, await readBody(c));
+      return c.json(await createDashboard(input, user), 201);
     },
   },
   {
     method: "get",
     path: "/api/dashboards/:id",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(dashboardParams, req.params);
-      res.json(await getDashboard(id, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(dashboardParams, c.req.param());
+      return c.json(await getDashboard(id, user));
     },
   },
   {
     method: "patch",
     path: "/api/dashboards/:id",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(dashboardParams, req.params);
-      const changes = parseRequest(updateDashboardRequest, req.body);
-      res.json(await updateDashboard(id, changes, user));
+    handler: async (c, user) => {
+      const { id } = parseRequest(dashboardParams, c.req.param());
+      const changes = parseRequest(updateDashboardRequest, await readBody(c));
+      return c.json(await updateDashboard(id, changes, user));
     },
   },
   {
     method: "delete",
     path: "/api/dashboards/:id",
     access: "user",
-    handler: async (req, res, user) => {
-      const { id } = parseRequest(dashboardParams, req.params);
+    handler: async (c, user) => {
+      const { id } = parseRequest(dashboardParams, c.req.param());
       await deleteDashboard(id, user);
-      res.status(204).end();
+      return c.body(null, 204);
     },
   },
 ];
