@@ -6,16 +6,23 @@ import {
   dashboard,
   dashboardList,
   explorableConnectionList,
+  queryResult,
+  runQueryRequest,
   savedQuery,
   savedQueryChanges,
   savedQueryFields,
   savedQueryList,
+  tableStructure,
+  TABLE_PAGE_SIZE,
+  targetSchemaList,
+  targetTablePage,
   updateDashboardRequest,
 } from "@pg_select1/shared";
 import { z } from "zod";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import type { SessionUser } from "../../auth";
+import { checkFdw } from "../../fdw";
 import { listExplorableConnections } from "../connection/service";
 import {
   createDashboard,
@@ -24,12 +31,19 @@ import {
   listDashboards,
   updateDashboard,
 } from "../dashboard/service";
+import { findTables, listSchemas } from "../explore/catalog";
+import { describeTable } from "../explore/service";
 import {
   createSavedQuery,
   getSavedQuery,
   listSavedQueries,
+  runSavedQuery,
   updateSavedQuery,
 } from "../query/service";
+
+const connectionId = z
+  .uuid({ message: "There's no such connection" })
+  .describe("The connection's id, from list_connections");
 
 const dashboardId = z
   .uuid({ message: "There's no such dashboard" })
@@ -56,6 +70,20 @@ const savedQueryFieldsHelp =
   '`{ type: "chart", kind }` with `kind` `bar`, `line`, `area` or `pie`: its first column ' +
   "along the bottom, or a pie's slices, and the columns of numbers after it the values, a " +
   "series each, unless a column of names comes second to split them into series.";
+
+// How to write a saved query's SQL and check it, for the tools that save it.
+const savedQueryCheck =
+  "Write its SQL from what's there: list_schemas, list_tables and describe_table for a " +
+  "connection's schemas, tables and their columns, and with `fdw`, check_fdw first. Then " +
+  "check it: " +
+  "run_saved_query runs it, read-only, and answers its columns, their types and its first " +
+  "rows, or why it failed. Fix it with update_saved_query until it runs, its columns are the " +
+  "ones `display` needs in their order, and its rows are what was asked for.";
+
+// What the tools that answer from the catalog in memory say about it.
+const fromCatalog =
+  "It answers from what pg_select1 last read of the database, every 15 minutes unless an " +
+  "admin changes it, so a table made since isn't there yet; describe_table reads it now.";
 
 // A tool's answer: as JSON text for clients that read only that, and as structured content.
 function answer<T extends Record<string, unknown>>(result: T) {
@@ -201,7 +229,8 @@ export function createMcpServer(user: SessionUser): McpServer {
       title: "Create saved query",
       description:
         "Saves a query, personal: only you see it, until you share it from the web app. It " +
-        `isn't run, so one that fails is saved as it is. ${savedQueryFieldsHelp}`,
+        "isn't run, so one that fails is saved as it is. " +
+        `${savedQueryCheck} ${savedQueryFieldsHelp}`,
       // Personal only: sharing one with everyone is for the user to do, in the web app.
       inputSchema: checkSavedQueryPlace(savedQueryFields.omit({ scope: true })),
       outputSchema: savedQuery,
@@ -217,7 +246,8 @@ export function createMcpServer(user: SessionUser): McpServer {
       description:
         "Changes the fields given of a saved query you can change, but not who sees it, which " +
         "is for the web app. A null or blank `description` removes it. Setting `fdw` takes it " +
-        "off its connection; unsetting it takes a `connectionId`. " +
+        "off its connection; unsetting it takes a `connectionId`. After changing its SQL, where " +
+        "it runs or its `display`, check it again with run_saved_query. " +
         savedQueryFieldsHelp,
       inputSchema: checkFdwHasNoConnection(
         savedQueryChanges.omit({ scope: true }).extend({ id: savedQueryId }),
@@ -231,6 +261,136 @@ export function createMcpServer(user: SessionUser): McpServer {
       },
     },
     async ({ id, ...changes }) => answer(await updateSavedQuery(id, changes, user)),
+  );
+
+  server.registerTool(
+    "run_saved_query",
+    {
+      title: "Run saved query",
+      description:
+        "Runs a saved query you see where it's saved to run, as the web app does, to check it " +
+        "after create_saved_query or update_saved_query: in a READ ONLY transaction that's " +
+        "rolled back, with a statement timeout. Answers its columns, with their types, and up " +
+        "to `rowCap` of its rows after the first `offset`, each value as Postgres prints it, " +
+        "with `truncated` saying there are more; or, when it fails, Postgres's error. Only " +
+        "saved queries run: save the SQL first.",
+      inputSchema: z.object({
+        id: savedQueryId,
+        offset: runQueryRequest.shape.offset.describe(
+          "How many of its rows to skip; 0 if not given",
+        ),
+      }),
+      outputSchema: queryResult,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ id, offset }) => answer(await runSavedQuery(id, user, offset)),
+  );
+
+  server.registerTool(
+    "list_schemas",
+    {
+      title: "List schemas",
+      description:
+        "Lists the schemas in a connection's database that have tables, outside Postgres's " +
+        "own, by name, each with how many tables, views and the like it has. It's short " +
+        "however big the database is: start here to see where its tables are before " +
+        `list_tables. ${fromCatalog}`,
+      inputSchema: z.object({ connectionId }),
+      outputSchema: targetSchemaList,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ connectionId: id }) => answer(await listSchemas(id, user)),
+  );
+
+  server.registerTool(
+    "list_tables",
+    {
+      title: "List tables",
+      description:
+        "Lists the tables, views, materialized views, partitioned and foreign tables in a " +
+        "connection's database, by schema then name, a page at a time: " +
+        `those from \`from\` to before \`to\`, counting from 0, at most ${TABLE_PAGE_SIZE}. ` +
+        "`total` is how many there are, or match `search`, and `fetched` how many came back; " +
+        "ask for the next page from where this one ended while there are more. `search` " +
+        "keeps the tables whose name holds it, ignoring case, as it's written: `bill` finds " +
+        "`accounting_billing`, with no wildcards or fuzzy matching. Partitions, whose parent " +
+        "holds their rows, and Postgres's own schemas are left out. describe_table answers a " +
+        `table's columns. ${fromCatalog}`,
+      inputSchema: z
+        .object({
+          connectionId,
+          search: z
+            .string()
+            .trim()
+            .optional()
+            .describe("Part of a table's name to look for, ignoring case"),
+          from: z
+            .number()
+            .int()
+            .min(0)
+            .optional()
+            .describe("The position of the first table to answer, from 0; 0 if not given"),
+          to: z
+            .number()
+            .int()
+            .min(1)
+            .optional()
+            .describe(
+              `The position after the last table to answer; \`from\` + ${TABLE_PAGE_SIZE} ` +
+                "if not given, and never more",
+            ),
+        })
+        .refine(({ from = 0, to }) => to === undefined || to > from, {
+          message: "`to` comes after `from`",
+          path: ["to"],
+        }),
+      outputSchema: targetTablePage,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ connectionId: id, ...page }) => answer(await findTables(id, user, page)),
+  );
+
+  server.registerTool(
+    "describe_table",
+    {
+      title: "Describe table",
+      description:
+        "Answers how a table, view or the like from list_tables is made, to write SQL on it: " +
+        "its columns, with their types, whether they take nulls and whether they're in the " +
+        "primary key; its constraints, foreign keys to join on among them; its indexes and " +
+        "triggers; the foreign keys of other tables that refer to it; a view's definition; " +
+        "Postgres's estimate of its rows; and its comments.",
+      inputSchema: z.object({
+        connectionId,
+        schema: z.string().min(1, "Name a schema").describe("Its schema, like `public`"),
+        table: z.string().min(1, "Name a table").describe("Its name, without its schema"),
+      }),
+      outputSchema: tableStructure,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ connectionId: id, schema, table }) =>
+      answer(await describeTable(id, schema, table, user)),
+  );
+
+  server.registerTool(
+    "check_fdw",
+    {
+      title: "Check fdw",
+      description:
+        "Answers whether fdw queries, which run on every connection at once, work here; when " +
+        "they don't, `reason` says what's missing, and a query runs on one connection only. " +
+        "In an fdw query's SQL, a connection's table `<schema>.<table>`, from list_tables and " +
+        "describe_table on that connection, is `<connection>__<schema>.<table>`, by the " +
+        "connection's name from list_connections, like `shop__public.orders`, so one query " +
+        "can join tables of different connections. A connection without a password, or whose " +
+        "database can't be read, has no tables there.",
+      outputSchema: z.object({ available: z.boolean(), reason: z.string().optional() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const status = await checkFdw();
+      return answer(status.ok ? { available: true } : { available: false, reason: status.error });
+    },
   );
 
   return server;
