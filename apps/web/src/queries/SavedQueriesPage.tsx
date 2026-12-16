@@ -4,6 +4,7 @@ import { type MouseEvent, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
 import { Loading } from "@/components/Loading";
+import { ScopeSection } from "@/components/ScopeSection";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -25,7 +26,7 @@ import { type Loaded, useLoaded } from "@/lib/loaded";
 import { navigate } from "@/router";
 
 import { explorePathOf, fetchSavedQueries } from "./api";
-import { DeleteSavedQueryDialog, EditSavedQueryDialog, ScopeBadge } from "./SavedQueryDialogs";
+import { DeleteSavedQueryDialog, EditSavedQueryDialog } from "./SavedQueryDialogs";
 
 // The one dialog open at a time.
 type Open =
@@ -44,16 +45,112 @@ function ShownAs({ query }: { query: SavedQuery }) {
   );
 }
 
-function ownerOf(query: SavedQuery, user: Me): string {
-  if (!query.owner) return "A deleted user";
-  return query.owner.id === user.id ? "You" : query.owner.name;
+// One scope's queries, as a table. Its columns are fixed widths, so the personal and global
+// tables line up one above the other.
+function SavedQueriesTable({
+  queries,
+  onEdit,
+  onDelete,
+}: {
+  queries: SavedQuery[];
+  onEdit: (query: SavedQuery) => void;
+  onDelete: (query: SavedQuery) => void;
+}) {
+  return (
+    <Table className="min-w-2xl table-fixed">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Name</TableHead>
+          <TableHead className="w-48">Database</TableHead>
+          <TableHead className="w-36">Shown as</TableHead>
+          <TableHead className="w-32">Updated</TableHead>
+          <TableHead className="w-12">
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {queries.map((query) => (
+          <TableRow key={query.id}>
+            <TableCell className="break-words whitespace-normal">
+              <a
+                href={explorePathOf(query)}
+                className="font-medium underline-offset-4 hover:underline"
+                onClick={(event: MouseEvent) => {
+                  event.preventDefault();
+                  navigate(explorePathOf(query));
+                }}
+              >
+                {query.name}
+              </a>
+              {query.description && (
+                <p className="line-clamp-2 text-xs text-muted-foreground">{query.description}</p>
+              )}
+            </TableCell>
+            <TableCell className="font-mono text-xs text-muted-foreground">
+              {query.fdw ? "multi-database" : (query.connection?.name ?? "none")}
+            </TableCell>
+            <TableCell>
+              <ShownAs query={query} />
+            </TableCell>
+            <TableCell className="text-muted-foreground">
+              <time dateTime={query.updatedAt}>
+                {new Date(query.updatedAt).toLocaleDateString(undefined, {
+                  dateStyle: "medium",
+                })}
+              </time>
+            </TableCell>
+            <TableCell>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={`Actions for ${query.name}`}>
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      navigate(explorePathOf(query));
+                    }}
+                  >
+                    Open in explorer
+                  </DropdownMenuItem>
+                  {query.canEdit && (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          onEdit(query);
+                        }}
+                      >
+                        Edit details
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => {
+                          onDelete(query);
+                        }}
+                      >
+                        Delete
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
 }
 
 /**
- * Lists the saved queries the signed-in user sees, by name: everyone's global ones and their own
- * personal ones, each with how its result is shown. Opening one takes it to the explorer, where its SQL and database are changed;
- * its name, description and who sees it are changed here, and it can be deleted, by those who
- * can change it. New queries are saved from the explorer.
+ * Lists the saved queries the signed-in user sees, by name: their own personal ones first, then
+ * everyone's global ones, each with how its result is shown. Opening one takes it to the
+ * explorer, where its SQL and database are changed; its name, description and who sees it are
+ * changed here, and it can be deleted, by those who can change it. New queries are saved from
+ * the explorer.
  */
 export function SavedQueriesPage({ user }: { user: Me }) {
   const loaded = useLoaded(fetchSavedQueries);
@@ -65,6 +162,14 @@ export function SavedQueriesPage({ user }: { user: Me }) {
   const change = (id: string, query: SavedQuery | null) => {
     setChanged((current) => new Map(current).set(id, query));
   };
+  const personal = queries?.filter((query) => query.scope === "personal") ?? [];
+  const global = queries?.filter((query) => query.scope === "global") ?? [];
+  const edit = (query: SavedQuery) => {
+    setOpen({ kind: "edit", query });
+  };
+  const remove = (query: SavedQuery) => {
+    setOpen({ kind: "delete", query });
+  };
   const closeDialog = (nextOpen: boolean) => {
     if (!nextOpen) setOpen({ kind: "none" });
   };
@@ -75,8 +180,7 @@ export function SavedQueriesPage({ user }: { user: Me }) {
         <div>
           <h1 className="text-lg font-semibold">Saved queries</h1>
           <p className="text-sm text-muted-foreground">
-            Queries saved to run again. A personal one is yours alone; a global one everyone signed
-            in sees.
+            Queries saved to run again, yours first, then those shared with everyone.
           </p>
         </div>
         <IconButton
@@ -100,105 +204,22 @@ export function SavedQueriesPage({ user }: { user: Me }) {
         </div>
       )}
       {queries !== undefined && queries.length > 0 && (
-        <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Database</TableHead>
-                <TableHead>Shown as</TableHead>
-                <TableHead>Scope</TableHead>
-                <TableHead>Saved by</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead className="w-12">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {queries.map((query) => (
-                <TableRow key={query.id}>
-                  <TableCell className="max-w-md whitespace-normal">
-                    <a
-                      href={explorePathOf(query)}
-                      className="font-medium underline-offset-4 hover:underline"
-                      onClick={(event: MouseEvent) => {
-                        event.preventDefault();
-                        navigate(explorePathOf(query));
-                      }}
-                    >
-                      {query.name}
-                    </a>
-                    {query.description && (
-                      <p className="line-clamp-2 text-xs text-muted-foreground">
-                        {query.description}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
-                    {query.fdw ? "multi-database" : (query.connection?.name ?? "none")}
-                  </TableCell>
-                  <TableCell>
-                    <ShownAs query={query} />
-                  </TableCell>
-                  <TableCell>
-                    <ScopeBadge scope={query.scope} />
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{ownerOf(query, user)}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <time dateTime={query.updatedAt}>
-                      {new Date(query.updatedAt).toLocaleDateString(undefined, {
-                        dateStyle: "medium",
-                      })}
-                    </time>
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Actions for ${query.name}`}
-                        >
-                          <MoreHorizontalIcon />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            navigate(explorePathOf(query));
-                          }}
-                        >
-                          Open in explorer
-                        </DropdownMenuItem>
-                        {query.canEdit && (
-                          <>
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setOpen({ kind: "edit", query });
-                              }}
-                            >
-                              Edit details
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => {
-                                setOpen({ kind: "delete", query });
-                              }}
-                            >
-                              Delete
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <>
+          <ScopeSection
+            scope="personal"
+            count={personal.length}
+            empty="None yet. Queries you save are yours alone until you share them."
+          >
+            <SavedQueriesTable queries={personal} onEdit={edit} onDelete={remove} />
+          </ScopeSection>
+          <ScopeSection
+            scope="global"
+            count={global.length}
+            empty="None yet. Queries shared with everyone show here."
+          >
+            <SavedQueriesTable queries={global} onEdit={edit} onDelete={remove} />
+          </ScopeSection>
+        </>
       )}
 
       {open.kind === "edit" && (
