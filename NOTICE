@@ -3,3 +3,9 @@ Copyright 2026 The pg_select1 Authors
 
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file for details.
+
+This product bundles the Geist and Geist Mono fonts, through Fontsource
+(@fontsource-variable/geist and @fontsource-variable/geist-mono):
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font).
+They are licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org).
