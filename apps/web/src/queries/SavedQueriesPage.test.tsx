@@ -6,7 +6,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
-import { folders, multiDatabaseQuery, savedQueries, viewer } from "../../test/fixtures";
+import {
+  folders,
+  multiDatabaseQuery,
+  savedQueries,
+  savedQueryRevisions,
+  viewer,
+} from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -187,4 +193,48 @@ test("offers no changes to a query its user can't change", async () => {
   expect(await screen.findByRole("menuitem", { name: "Open in explorer" })).toBeDefined();
   expect(screen.queryByRole("menuitem", { name: "Edit details" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+});
+
+test("shows a query's history from its menu, and restores an older value", async () => {
+  const older = savedQueryRevisions.find((r) => r.field === "sql" && r.value !== daily!.sql)!;
+  let restored: string | undefined;
+  server.use(
+    http.post("/api/saved-queries/:id/revisions/:revisionId/restore", ({ params }) => {
+      restored = String(params.revisionId);
+      return HttpResponse.json({ ...daily, sql: older.value });
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/queries");
+
+  await user.click(await screen.findByRole("button", { name: "Actions for Daily signups" }));
+  await user.click(await screen.findByRole("menuitem", { name: "History" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "History of Daily signups" }));
+  expect(await dialog.findByText("Sharing")).toBeDefined();
+  const restores = dialog.getAllByRole("button", { name: "Restore" });
+  // Only the older SQL differs from what it has now.
+  expect(restores).toHaveLength(1);
+  await user.click(restores[0]!);
+
+  await waitFor(() => {
+    expect(restored).toBe(older.id);
+  });
+});
+
+test("someone who can't change a query sees its history, with nothing to restore", async () => {
+  server.use(
+    http.get("/api/me", () => HttpResponse.json(viewer)),
+    http.get("/api/saved-queries", () =>
+      HttpResponse.json({ savedQueries: [{ ...daily, canEdit: false }] }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp("/queries");
+
+  await user.click(await screen.findByRole("button", { name: "Actions for Daily signups" }));
+  await user.click(await screen.findByRole("menuitem", { name: "History" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "History of Daily signups" }));
+
+  expect(await dialog.findAllByRole("listitem")).toHaveLength(savedQueryRevisions.length);
+  expect(dialog.queryByRole("button", { name: "Restore" })).toBeNull();
 });

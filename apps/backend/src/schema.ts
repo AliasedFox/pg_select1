@@ -45,6 +45,9 @@ const queryDisplays = ["table", "chart", "number"] as const;
 /** How a chart of a saved query's result draws it: as bars, a line, an area or a pie. */
 const chartKinds = ["bar", "line", "area", "pie"] as const;
 
+/** The fields of a saved query its history keeps: its SQL, name, description and who sees it. */
+const savedQueryFields = ["sql", "name", "description", "scope"] as const;
+
 /** What a folder holds: saved queries, or dashboards. */
 const folderKinds = ["query", "dashboard"] as const;
 
@@ -257,6 +260,36 @@ export const savedQueries = snakeCase.table(
 );
 
 /**
+ * One change to a saved query: the value one of its fields took, as the query was saved or
+ * changed, by `userId`, `null` once they've been deleted. A description removed is a `null`
+ * `value`. Restoring an older value adds a revision, so history only grows; it goes with the
+ * query.
+ */
+export const savedQueryRevisions = snakeCase.table(
+  "saved_query_revisions",
+  {
+    id: id(),
+    savedQueryId: uuid().notNull(),
+    field: text({ enum: savedQueryFields }).notNull(),
+    value: text(),
+    userId: uuid(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("saved_query_revisions_saved_query_id_created_at_idx").on(t.savedQueryId, t.createdAt),
+    index("saved_query_revisions_user_id_idx").on(t.userId),
+    references(
+      "saved_query_revisions_saved_query_id_fkey",
+      t.savedQueryId,
+      savedQueries.id,
+      "cascade",
+    ),
+    references("saved_query_revisions_user_id_fkey", t.userId, users.id, "set null"),
+    oneOf("saved_query_revisions", "field", savedQueryFields),
+  ],
+);
+
+/**
  * Saved queries shown together, one under another. Who sees it and who can change it go as for
  * a saved query, and so does what happens to it when its owner is deleted. Its queries run again
  * every `refreshMinutes` while it's open, or only when asked to without it. Like a saved query,
@@ -356,6 +389,7 @@ export const tables = {
   databases,
   folders,
   savedQueries,
+  savedQueryRevisions,
   dashboards,
   dashboardItems,
   settings,
@@ -370,6 +404,9 @@ export const relations = defineRelations(tables, (r) => ({
   savedQueries: {
     owner: r.one.users({ from: r.savedQueries.ownerId, to: r.users.id }),
     database: r.one.databases({ from: r.savedQueries.databaseId, to: r.databases.id }),
+  },
+  savedQueryRevisions: {
+    user: r.one.users({ from: r.savedQueryRevisions.userId, to: r.users.id }),
   },
   dashboards: {
     owner: r.one.users({ from: r.dashboards.ownerId, to: r.users.id }),

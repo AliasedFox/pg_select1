@@ -13,15 +13,16 @@ neither its controller nor its processor.
 
 Everything is in pg_select1's own Postgres database, on your server, in these tables:
 
-| Table                                    | What's in it                                                                                                                            | How long                                                                                   |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `users`                                  | Each person's name, email and role, and the theme they picked. The web app doesn't show or set `image`.                                 | Until an admin deletes them.                                                               |
-| `accounts`                               | Each person's password, as a hash (scrypt), never in plain text.                                                                        | Until their user is deleted.                                                               |
-| `sessions`                               | One per signed-in browser: a token, when it expires, and the IP address and user agent it signed in from.                               | Until it signs out or expires, 7 days after it's last used, then a nightly job deletes it. |
-| `verifications`                          | Set-password links, as a hash of their token, and the user each is for.                                                                 | Until used or replaced, or 7 days, then the nightly job deletes it.                        |
-| `databases`                              | The databases people explore: host, port, database name, user name, and the password encrypted (AES-GCM, with `PG_SELECT1_SECRET_KEY`). | Until an admin deletes it.                                                                 |
-| `saved_queries`, `dashboards`, `folders` | What people save, with who owns it. SQL can contain personal data if someone writes it in, for example `where email = '...'`.           | Until deleted. A user's private ones go with them; their shared ones stay, with no owner.  |
-| `fdw_builds`                             | A log of when each database's foreign tables were built, by database name.                                                              | 90 days.                                                                                   |
+| Table                                    | What's in it                                                                                                                            | How long                                                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `users`                                  | Each person's name, email and role, and the theme they picked. The web app doesn't show or set `image`.                                 | Until an admin deletes them.                                                                            |
+| `accounts`                               | Each person's password, as a hash (scrypt), never in plain text.                                                                        | Until their user is deleted.                                                                            |
+| `sessions`                               | One per signed-in browser: a token, when it expires, and the IP address and user agent it signed in from.                               | Until it signs out or expires, 7 days after it's last used, then a nightly job deletes it.              |
+| `verifications`                          | Set-password links, as a hash of their token, and the user each is for.                                                                 | Until used or replaced, or 7 days, then the nightly job deletes it.                                     |
+| `databases`                              | The databases people explore: host, port, database name, user name, and the password encrypted (AES-GCM, with `PG_SELECT1_SECRET_KEY`). | Until an admin deletes it.                                                                              |
+| `saved_queries`, `dashboards`, `folders` | What people save, with who owns it. SQL can contain personal data if someone writes it in, for example `where email = '...'`.           | Until deleted. A user's private ones go with them; their shared ones stay, with no owner.               |
+| `saved_query_revisions`                  | Each saved query's history: every SQL, name, description and sharing it had, who changed it and when.                                   | As long as its query. Someone's changes to a shared query stay when they're deleted, with no one named. |
+| `fdw_builds`                             | A log of when each database's foreign tables were built, by database name.                                                              | 90 days.                                                                                                |
 
 With fdw queries on, the `pg_select1_fdw` database beside it also holds each database's user
 name and password, in plain text, in its postgres_fdw user mapping, since that's how
@@ -37,7 +38,8 @@ Postgres or the code said about them, and Better Auth logs failed sign-ins as wa
 the email they were for.
 
 Deleting a user deletes their sessions, their password, their set-password links and their
-private queries, dashboards and folders, and signs them out everywhere.
+private queries, dashboards and folders, with those queries' history, and signs them out
+everywhere.
 
 ## In the browser
 

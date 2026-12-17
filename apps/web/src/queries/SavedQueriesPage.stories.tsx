@@ -6,6 +6,7 @@ import { admin, folders, multiDatabaseQuery, savedQueries, viewer } from "../../
 import { OPEN_FOLDERS_STORAGE_KEY } from "../folders/useFolders";
 import { SavedQueriesPage } from "./SavedQueriesPage";
 import { SaveQueryDialog } from "./SavedQueryDialogs";
+import { SavedQueryHistoryDialog } from "./SavedQueryHistoryDialog";
 
 const meta = preview.meta({
   title: "Queries/SavedQueriesPage",
@@ -121,6 +122,29 @@ export const SaveDialogForAViewer = meta.story({
       display={{ type: "table" }}
       onOpenChange={fn()}
       onSaved={fn()}
+    />
+  ),
+});
+
+// Daily signups' history: its older SQL can be restored.
+export const HistoryDialog = meta.story({
+  render: () => (
+    <SavedQueryHistoryDialog
+      user={admin}
+      query={savedQueries[0]!}
+      onOpenChange={fn()}
+      onRestored={fn()}
+    />
+  ),
+});
+
+export const HistoryDialogForAViewer = meta.story({
+  render: () => (
+    <SavedQueryHistoryDialog
+      user={viewer}
+      query={{ ...savedQueries[0]!, canEdit: false }}
+      onOpenChange={fn()}
+      onRestored={fn()}
     />
   ),
 });

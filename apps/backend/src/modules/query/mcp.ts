@@ -108,9 +108,10 @@ export const tools: McpTools = (server, user) => {
       title: "Update saved query",
       description:
         "Changes the fields given of a saved query you can change, but not who sees it, which " +
-        "is for the web app. A null or blank `description` removes it. Setting `fdw` takes it " +
-        "off its database; unsetting it takes a `databaseId`. After changing its SQL, where " +
-        `it runs or its \`display\`, check it again with ${tool.runSavedQuery}. \`folderId\` ` +
+        "is for the web app. A null or blank `description` removes it. Where it runs, `fdw` " +
+        "and `databaseId`, stays as it was saved: to run it elsewhere, create a new query. " +
+        "Only one whose database was deleted takes a `databaseId`, or `fdw`. After changing " +
+        `its SQL or its \`display\`, check it again with ${tool.runSavedQuery}. \`folderId\` ` +
         "moves it into a folder of queries of its scope, or to the top with null. " +
         savedQueryFieldsHelp,
       inputSchema: checkFdwHasNoDatabase(

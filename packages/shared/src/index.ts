@@ -733,8 +733,9 @@ export const savedQueryChanges = z.object({
 
 /**
  * The body of `PATCH /api/saved-queries/:id`: the fields to change. A blank or `null`
- * `description` removes it. Setting `fdw` takes the query off its database; unsetting it
- * takes a `databaseId` to run on. `folderId` moves it into a folder of queries of its scope,
+ * `description` removes it. Where it runs, `fdw` or `databaseId`, is kept as it was saved: a
+ * query to run elsewhere is saved as a new one. Only one whose database was deleted is given
+ * another, or set to run on every database. `folderId` moves it into a folder of queries of its scope,
  * or to the top with `null`; changing its `scope` takes it out of its folder, unless `folderId`
  * gives one of its new scope.
  */
@@ -744,6 +745,33 @@ export const updateSavedQueryRequest = checkFdwHasNoDatabase(
 
 /** A change to a saved query, as {@link updateSavedQueryRequest} takes it. */
 export type UpdateSavedQueryRequest = z.input<typeof updateSavedQueryRequest>;
+
+/** The fields of a saved query its history keeps: its SQL, name, description and who sees it. */
+export const savedQueryField = z.enum(["sql", "name", "description", "scope"]);
+
+/** One of the {@link savedQueryField}s. */
+export type SavedQueryField = z.infer<typeof savedQueryField>;
+
+/**
+ * One change in a saved query's history: the value one of its fields took, as it was saved or
+ * changed, `null` for a description removed, by `user`, `null` once they've been deleted. A
+ * value saved again from an older revision is a new revision on top.
+ */
+export const savedQueryRevision = z.object({
+  id: z.string(),
+  field: savedQueryField,
+  value: z.string().nullable(),
+  user: z.object({ id: z.string(), name: z.string() }).nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+/** A change to a saved query, as {@link savedQueryRevision} parses it. */
+export type SavedQueryRevision = z.infer<typeof savedQueryRevision>;
+
+/**
+ * What `GET /api/saved-queries/:id/revisions` answers: every change to the query, newest first.
+ */
+export const savedQueryRevisionList = z.object({ revisions: z.array(savedQueryRevision) });
 
 /**
  * What's on a dashboard, one under another: a saved query, shown as the query's `display` says,

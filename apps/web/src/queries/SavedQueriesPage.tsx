@@ -38,11 +38,13 @@ import { navigate } from "@/router";
 
 import { explorePathOf, fetchSavedQueries, updateSavedQuery } from "./api";
 import { DeleteSavedQueryDialog, EditSavedQueryDialog } from "./SavedQueryDialogs";
+import { SavedQueryHistoryDialog } from "./SavedQueryHistoryDialog";
 
 // The one dialog open at a time.
 type Open =
   | { kind: "none" }
   | { kind: "edit"; query: SavedQuery }
+  | { kind: "history"; query: SavedQuery }
   | { kind: "move"; query: SavedQuery }
   | { kind: "delete"; query: SavedQuery }
   | { kind: "folder"; action: FolderAction };
@@ -68,6 +70,7 @@ function SavedQueriesTable({
   onToggle,
   onFolderAction,
   onEdit,
+  onHistory,
   onMove,
   movable,
   onDelete,
@@ -78,6 +81,7 @@ function SavedQueriesTable({
   onToggle: (id: string) => void;
   onFolderAction: (action: FolderAction) => void;
   onEdit: (query: SavedQuery) => void;
+  onHistory: (query: SavedQuery) => void;
   onMove: (query: SavedQuery) => void;
   movable: (query: SavedQuery) => boolean;
   onDelete: (query: SavedQuery) => void;
@@ -172,6 +176,13 @@ function SavedQueriesTable({
                     >
                       Open in explorer
                     </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        onHistory(query);
+                      }}
+                    >
+                      History
+                    </DropdownMenuItem>
                     {query.canEdit && (
                       <>
                         <DropdownMenuItem
@@ -215,10 +226,11 @@ function SavedQueriesTable({
 /**
  * Lists the saved queries the signed-in user sees, by name: their own private ones first, then
  * everyone's public ones, each with how its result is shown, in folders of their scope or at the
- * top. Opening one takes it to the explorer, where its SQL and database are changed; its name,
- * description, who sees it and its folder are changed here, and it can be deleted, by those who
- * can change it. New queries are saved from the explorer. Folders are made here, private or
- * public for good, and renamed, moved and, once empty, deleted. Queries and folders are moved
+ * top. Opening one takes it to the explorer, where its SQL is changed; its name, description,
+ * who sees it and its folder are changed here, and it can be deleted, by those who can change
+ * it. Its history is shown here too, for anyone who sees it, and its older values restored by
+ * those who can change it. New queries are saved from the explorer. Folders are made here,
+ * private or public for good, and renamed, moved and, once empty, deleted. Queries and folders are moved
  * with a dialog, or dragged into a folder or onto a table's header for the top.
  */
 export function SavedQueriesPage({ user }: { user: Me }) {
@@ -255,6 +267,9 @@ export function SavedQueriesPage({ user }: { user: Me }) {
   const edit = (query: SavedQuery) => {
     setOpen({ kind: "edit", query });
   };
+  const showHistory = (query: SavedQuery) => {
+    setOpen({ kind: "history", query });
+  };
   const move = (query: SavedQuery) => {
     setOpen({ kind: "move", query });
   };
@@ -272,6 +287,7 @@ export function SavedQueriesPage({ user }: { user: Me }) {
       onToggle={filing.toggle}
       onFolderAction={onFolderAction}
       onEdit={edit}
+      onHistory={showHistory}
       onMove={move}
       movable={(query) => canMove(folders?.filter((f) => f.scope === query.scope) ?? [], query)}
       onDelete={remove}
@@ -351,6 +367,16 @@ export function SavedQueriesPage({ user }: { user: Me }) {
           query={open.query}
           onOpenChange={closeDialog}
           onSaved={(saved) => {
+            change(saved.id, saved);
+          }}
+        />
+      )}
+      {open.kind === "history" && (
+        <SavedQueryHistoryDialog
+          user={user}
+          query={open.query}
+          onOpenChange={closeDialog}
+          onRestored={(saved) => {
             change(saved.id, saved);
           }}
         />

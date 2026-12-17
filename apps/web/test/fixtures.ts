@@ -12,6 +12,7 @@ import {
   updateDashboardRequest,
   createSavedQueryRequest,
   type SavedQuery,
+  type SavedQueryRevision,
   updateSavedQueryRequest,
   type TableRows,
   type TableStructure,
@@ -355,6 +356,49 @@ export const savedQueries: SavedQuery[] = [
 ];
 
 /**
+ * The history `GET /api/saved-queries/:id/revisions` answers for "Daily signups", newest first:
+ * its SQL changed by an editor, and what the admin saved it as, its description and sharing
+ * included. Every other query has none.
+ */
+export const savedQueryRevisions: SavedQueryRevision[] = [
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000e4",
+    field: "sql",
+    value: savedQueries[0]?.sql ?? "",
+    user: { id: "0199a1b2-0000-7000-8000-000000000002", name: "Eddie Editor" },
+    createdAt: "2026-01-06T09:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000e3",
+    field: "scope",
+    value: "public",
+    user: { id: admin.id, name: admin.name },
+    createdAt: "2026-01-05T09:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000e2",
+    field: "description",
+    value: "New customers per day, oldest first",
+    user: { id: admin.id, name: admin.name },
+    createdAt: "2026-01-05T09:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000e1",
+    field: "name",
+    value: "Daily signups",
+    user: { id: admin.id, name: admin.name },
+    createdAt: "2026-01-05T09:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000e0",
+    field: "sql",
+    value: "select created_at::date as day, count(*)\nfrom customers\ngroup by 1",
+    user: { id: admin.id, name: admin.name },
+    createdAt: "2026-01-05T09:00:00.000Z",
+  },
+];
+
+/**
  * A multi-database query, which runs on every database at once and so has none of its own, for
  * a test or story to add to {@link savedQueries}.
  */
@@ -602,6 +646,26 @@ export const handlers = [
       ...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
       ...(changes.fdw && { database: null }),
       ...(database && { database: { id: database.id, name: database.name } }),
+      updatedAt: "2026-01-07T09:00:00.000Z",
+    });
+  }),
+  http.get("/api/saved-queries/:id/revisions", ({ params }) =>
+    HttpResponse.json({
+      revisions: params.id === savedQueries[0]?.id ? savedQueryRevisions : [],
+    }),
+  ),
+  http.post("/api/saved-queries/:id/revisions/:revisionId/restore", ({ params }) => {
+    const existing = [...savedQueries, multiDatabaseQuery].find((q) => q.id === params.id);
+    const revision = savedQueryRevisions.find((r) => r.id === params.revisionId);
+    if (!existing || !revision) {
+      return HttpResponse.json(
+        { error: "There's no such revision of this query" },
+        { status: 404 },
+      );
+    }
+    return HttpResponse.json({
+      ...existing,
+      [revision.field]: revision.value,
       updatedAt: "2026-01-07T09:00:00.000Z",
     });
   }),
