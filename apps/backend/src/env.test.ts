@@ -30,3 +30,45 @@ describe("PG_SELECT1_URL", () => {
     expect(env.trustedOrigins).toEqual(["http://127.0.0.1:4000"]);
   });
 });
+
+describe("PG_SELECT1_SECRET_KEY", () => {
+  test("can't be the example key in production", () => {
+    expect(() =>
+      readEnv({
+        ...base,
+        NODE_ENV: "production",
+        PG_SELECT1_URL: "https://pg_select1.example.com",
+        PG_SELECT1_SECRET_KEY: "development-secret-key-not-for-production",
+      }),
+    ).toThrow(/example key[\s\S]*at PG_SELECT1_SECRET_KEY/);
+  });
+
+  test("can be the example key elsewhere", () => {
+    const env = readEnv({
+      ...base,
+      PG_SELECT1_SECRET_KEY: "development-secret-key-not-for-production",
+    });
+    expect(env.PG_SELECT1_SECRET_KEY).toBe("development-secret-key-not-for-production");
+  });
+});
+
+describe("PG_SELECT1_TRUSTED_PROXIES", () => {
+  test("defaults to loopback and private addresses", () => {
+    expect(readEnv(base).trustedProxies).toContain("10.0.0.0/8");
+    expect(readEnv(base).trustedProxies).toContain("::1/128");
+  });
+
+  test("lists addresses and ranges, separated by commas, or none when empty", () => {
+    expect(
+      readEnv({ ...base, PG_SELECT1_TRUSTED_PROXIES: "203.0.113.7, 198.51.100.0/24,2001:db8::/32" })
+        .trustedProxies,
+    ).toEqual(["203.0.113.7", "198.51.100.0/24", "2001:db8::/32"]);
+    expect(readEnv({ ...base, PG_SELECT1_TRUSTED_PROXIES: "" }).trustedProxies).toEqual([]);
+  });
+
+  test("refuses what isn't an address or a range", () => {
+    expect(() =>
+      readEnv({ ...base, PG_SELECT1_TRUSTED_PROXIES: "10.0.0.0/8, proxy.local" }),
+    ).toThrow(/IP addresses or CIDR ranges[\s\S]*at PG_SELECT1_TRUSTED_PROXIES/);
+  });
+});

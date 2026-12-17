@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createApp } from "./app";
-import { listWebDir, serveWeb } from "./web";
+import { contentSecurityPolicy, listWebDir, serveWeb } from "./web";
 
 // A web app's build, as Vite writes it, served after the API as `pg_select1 serve` does.
 const dir = await mkdtemp(join(tmpdir(), "pg_select1-web-"));
 await mkdir(join(dir, "assets"));
-await writeFile(join(dir, "index.html"), "<h1>pg_select1</h1>");
+const indexHtml = `<script>var theme = "dark";</script><h1>pg_select1</h1><script type="module" src="/assets/index-abc123.js"></script>`;
+await writeFile(join(dir, "index.html"), indexHtml);
 await writeFile(join(dir, "favicon.svg"), "<svg/>");
 await writeFile(join(dir, "assets/index-abc123.js"), "console.log(1);");
 const app = createApp({ web: await serveWeb(await listWebDir(dir)) });
@@ -34,7 +35,7 @@ test("answers index.html for any page a browser asks for, since the app routes i
 
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toStartWith("text/html");
-  expect(await res.text()).toBe("<h1>pg_select1</h1>");
+  expect(await res.text()).toBe(indexHtml);
   expect((await get("/", { method: "HEAD" })).status).toBe(200);
 });
 
@@ -51,4 +52,16 @@ test("leaves the API's own answers alone", async () => {
   const res = await get("/health", { headers: { accept: "text/html" } });
 
   expect(res.headers.get("content-type")).toStartWith("application/json");
+});
+
+test("serves pages with a Content-Security-Policy allowing only their own scripts", async () => {
+  const res = await get("/explore", { headers: { accept: "text/html" } });
+  const csp = res.headers.get("content-security-policy");
+
+  expect(csp).toBe(contentSecurityPolicy(indexHtml));
+  // The inline script, by its hash; the one with a `src` is pg_select1's own.
+  const hash = new Bun.CryptoHasher("sha256").update('var theme = "dark";').digest("base64");
+  expect(csp).toContain(`script-src 'self' 'sha256-${hash}';`);
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).not.toContain("unsafe-eval");
 });

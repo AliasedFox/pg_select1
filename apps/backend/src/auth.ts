@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { Pool } from "pg";
 
 import { readEnv } from "./env";
+import { CLIENT_ADDRESS_HEADER } from "./ip";
 
 const env = readEnv();
 
@@ -79,8 +80,15 @@ export const auth = betterAuth({
     // A leaked copy of the table doesn't give away working links.
     storeIdentifier: "hashed",
   },
+  // On wherever pg_select1 runs, not only with NODE_ENV=production, which the executable doesn't
+  // set: 3 sign-ins or password changes per 10 seconds from one address. It's kept in memory,
+  // since there's one process. Tests sign in far more often.
+  rateLimit: { enabled: env.NODE_ENV !== "test" },
   advanced: {
     database: { generateId: () => Bun.randomUUIDv7() },
+    // Who sent a request, as the app works it out (`ip.ts`) rather than from X-Forwarded-For,
+    // which a client can write.
+    ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
   },
   telemetry: { enabled: false },
   // Tests try what's refused on purpose; its warnings would bury their output.

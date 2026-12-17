@@ -1,4 +1,4 @@
-import type { Context, Hono } from "hono";
+import type { Context, Env, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 
@@ -81,7 +81,10 @@ export async function readBody(c: Context): Promise<unknown> {
  * (401 when nobody is signed in, 403 when an admin endpoint isn't called by an admin). What a
  * handler throws goes to the app's `onError`.
  */
-export function registerEndpoints(app: Hono, endpoints: readonly Endpoint[]): void {
+export function registerEndpoints<E extends Env>(
+  app: Hono<E>,
+  endpoints: readonly Endpoint[],
+): void {
   for (const endpoint of endpoints) {
     app[endpoint.method](endpoint.path, async (c) => {
       if (endpoint.access === "public") return endpoint.handler(c);
