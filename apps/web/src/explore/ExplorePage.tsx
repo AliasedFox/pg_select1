@@ -17,6 +17,7 @@ import {
   PlayIcon,
   SaveIcon,
   TableIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -36,7 +37,7 @@ import { modifierKey } from "@/lib/platform";
 import { sqlTableName } from "@/lib/sql";
 import { cn } from "@/lib/utils";
 import { explorePath, fetchSavedQuery, placeFor, placeOf, updateSavedQuery } from "@/queries/api";
-import { SaveQueryDialog, ScopeBadge } from "@/queries/SavedQueryDialogs";
+import { DeleteSavedQueryDialog, SaveQueryDialog, ScopeBadge } from "@/queries/SavedQueryDialogs";
 import { navigate, useSearchParams } from "@/router";
 
 import {
@@ -158,7 +159,8 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * and shown as its result is now, which is how it's shown on dashboards too. A saved query is
  * opened from the address (`?query=<id>`), with its SQL in the editor, its database, or
  * Multi-database, picked and its result shown as it was saved, and run at once there. Changes to a saved query `user` can change, how it's shown
- * included, are saved over it; any other is saved as a new one.
+ * included, are saved over it; any other is saved as a new one. One `user` can change can be
+ * deleted too, which closes it but keeps its SQL and result in the editor.
  *
  * Picking **Multi-database** (`?multi`) runs queries on every visible database at once, through
  * postgres_fdw, with each table written as `<database>__<schema>.<table>`. The tables listed
@@ -218,6 +220,7 @@ export function ExplorePage({ user }: { user: Me }) {
   const asked = useRef<string | undefined>(undefined);
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
   const [saveDialog, setSaveDialog] = useState(false);
+  const [deleteDialog, setDeleteDialog] = useState(false);
   const saves = useRef(0);
   // The saved query just opened, to run once its database is picked.
   const runOnOpen = useRef<string | undefined>(undefined);
@@ -587,24 +590,26 @@ export function ExplorePage({ user }: { user: Me }) {
                   disabled={!on || !sql.trim() || sql === functionSql || status === "running"}
                 />
                 {/* Starts over: no SQL, no result and no saved query open, with what's running
-                    dropped. */}
-                <IconButton
-                  label="Clear"
-                  icon={<EraserIcon />}
-                  disabled={!sql && !shown && status === "idle" && !queryId}
-                  onClick={() => {
-                    drop();
-                    setSql("");
-                    openings.current += 1;
-                    setFunctionError(undefined);
-                    setOutcome(undefined);
-                    setStatus("idle");
-                    setSaving({ kind: "idle" });
-                    runOnOpen.current = undefined;
-                    if (queryId) navigate(explorePath(picked, null));
-                    editor.current?.focus();
-                  }}
-                />
+                    dropped. Not beside a saved query, only one that couldn't be opened. */}
+                {(!queryId || openError?.id === queryId) && (
+                  <IconButton
+                    label="Clear"
+                    icon={<EraserIcon />}
+                    disabled={!sql && !shown && status === "idle" && !queryId}
+                    onClick={() => {
+                      drop();
+                      setSql("");
+                      openings.current += 1;
+                      setFunctionError(undefined);
+                      setOutcome(undefined);
+                      setStatus("idle");
+                      setSaving({ kind: "idle" });
+                      runOnOpen.current = undefined;
+                      if (queryId) navigate(explorePath(picked, null));
+                      editor.current?.focus();
+                    }}
+                  />
+                )}
                 {/* Over the saved query open, when `user` can change it; else as a new one. */}
                 {savedQuery?.canEdit ? (
                   <IconButton
@@ -622,6 +627,16 @@ export function ExplorePage({ user }: { user: Me }) {
                     setSaveDialog(true);
                   }}
                 />
+                {savedQuery?.canEdit ? (
+                  <IconButton
+                    label="Delete the saved query"
+                    icon={<Trash2Icon />}
+                    destructive
+                    onClick={() => {
+                      setDeleteDialog(true);
+                    }}
+                  />
+                ) : null}
                 {/* Keyed by what it says, so each change fades in; the hint as the page opens
                     fades in with the page. */}
                 <span
@@ -688,6 +703,19 @@ export function ExplorePage({ user }: { user: Me }) {
                   saves.current += 1;
                   setSaving({ kind: "saved", n: saves.current });
                   navigate(explorePath(picked, saved.id));
+                }}
+              />
+            )}
+
+            {/* Closes it, but keeps its SQL and result, to save again if that was a mistake. */}
+            {deleteDialog && savedQuery && (
+              <DeleteSavedQueryDialog
+                query={savedQuery}
+                onOpenChange={setDeleteDialog}
+                onDeleted={() => {
+                  setOpened(undefined);
+                  setSaving({ kind: "idle" });
+                  navigate(explorePath(picked, null));
                 }}
               />
             )}

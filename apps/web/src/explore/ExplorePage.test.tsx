@@ -846,20 +846,50 @@ test("a saved query its user can't change is saved as a new one only", async () 
 
   expect(await screen.findByText(/save it as yours instead/)).toBeDefined();
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete the saved query" })).toBeNull();
   expect(screen.getByRole("button", { name: "Save as…" })).toBeDefined();
 });
 
-test("Clear closes the saved query open", async () => {
+test("deletes the saved query open, and keeps its SQL", async () => {
   const daily = savedQueries[0]!;
+  let deleted: string | undefined;
+  server.use(
+    http.delete("/api/saved-queries/:id", ({ params }) => {
+      deleted = String(params.id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
   const user = userEvent.setup();
   renderApp(`/explore?database=shop&query=${daily.id}`);
 
   await screen.findByRole("heading", { name: "Daily signups" });
+  await user.click(screen.getByRole("button", { name: "Delete the saved query" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete Daily signups?" });
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+  await waitFor(() => {
+    expect(window.location.search).toBe("?database=shop");
+  });
+  expect(deleted).toBe(daily.id);
+  expect(screen.queryByRole("heading", { name: "Daily signups" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete the saved query" })).toBeNull();
+  expect(sqlOf(screen.getByRole("textbox", { name: "SQL" }))).toBe(daily.sql);
+});
+
+test("there's no Clear beside a saved query, only one that couldn't be opened", async () => {
+  const daily = savedQueries[0]!;
+  const user = userEvent.setup();
+  const { unmount } = renderApp(`/explore?database=shop&query=${daily.id}`);
+
+  await screen.findByRole("heading", { name: "Daily signups" });
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  unmount();
+
+  renderApp("/explore?database=shop&query=0199a1b2-0000-7000-8000-0000000000ff");
+  await screen.findByText(/Couldn't open the saved query/);
   await user.click(screen.getByRole("button", { name: "Clear" }));
 
   expect(window.location.search).toBe("?database=shop");
-  expect(screen.queryByRole("heading", { name: "Daily signups" })).toBeNull();
-  expect(sqlOf(screen.getByRole("textbox", { name: "SQL" }))).toBe("");
 });
 
 test("says so when the saved query asked for isn't there", async () => {
