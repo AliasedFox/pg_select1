@@ -70,7 +70,7 @@ export const ForAViewer = meta.story({
       http.get("/api/saved-queries", () =>
         HttpResponse.json({
           savedQueries: savedQueries
-            .filter((q) => q.scope === "global")
+            .filter((q) => q.scope === "public")
             .map((q) => ({ ...q, canEdit: false })),
         }),
       ),

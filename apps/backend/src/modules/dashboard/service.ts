@@ -41,18 +41,18 @@ type ItemsInput = z.output<typeof createDashboardRequest>["items"];
 // What a dashboard's row comes with: who owns it.
 const withOwner = { owner: { columns: { id: true, name: true } } } as const;
 
-// As for a saved query: a personal dashboard is its owner's alone, a global one everyone's.
+// As for a saved query: a private dashboard is its owner's alone, a public one everyone's.
 function canSee(row: DashboardRow, user: SessionUser): boolean {
-  return row.scope === "global" || row.ownerId === user.id;
+  return row.scope === "public" || row.ownerId === user.id;
 }
 
-// Its owner can change a dashboard; editors and admins can change any global one too.
+// Its owner can change a dashboard; editors and admins can change any public one too.
 function canEdit(row: DashboardRow, user: SessionUser): boolean {
-  return row.ownerId === user.id || (row.scope === "global" && user.role !== "viewer");
+  return row.ownerId === user.id || (row.scope === "public" && user.role !== "viewer");
 }
 
 function ensureCanShare(scope: QueryScope, user: SessionUser): void {
-  if (scope === "global" && user.role === "viewer") {
+  if (scope === "public" && user.role === "viewer") {
     throw new HttpError(403, "Only editors and admins can share a dashboard with everyone");
   }
 }
@@ -97,7 +97,7 @@ function toSummary(
 
 async function findVisible(id: string, user: SessionUser): Promise<DashboardRow> {
   const row = await db.query.dashboards.findFirst({ where: { id }, with: withOwner });
-  // Someone else's personal dashboard is as good as missing.
+  // Someone else's private dashboard is as good as missing.
   if (!row || !canSee(row, user)) throw new HttpError(404, "There's no such dashboard");
   return row;
 }
@@ -122,7 +122,7 @@ async function answer(id: string, user: SessionUser): Promise<Dashboard> {
 }
 
 // Checks that `user` may put each query of `items` on a dashboard: one they see, or one that's
-// on it already (`kept`), as someone else's personal query is, so it isn't lost when the
+// on it already (`kept`), as someone else's private query is, so it isn't lost when the
 // dashboard is changed by someone else. Each query goes on once, but a dashboard from before
 // that rule keeps as many of one as it has.
 async function ensureCanAdd(
@@ -156,10 +156,10 @@ function itemRows(dashboardId: string, items: ItemsInput) {
   }));
 }
 
-/** Answers the dashboards `user` sees, by name: every global one, and their personal ones. */
+/** Answers the dashboards `user` sees, by name: every public one, and their private ones. */
 export async function listDashboards(user: SessionUser): Promise<DashboardSummary[]> {
   const rows = await db.query.dashboards.findMany({
-    where: { OR: [{ scope: "global" }, { ownerId: user.id }] },
+    where: { OR: [{ scope: "public" }, { ownerId: user.id }] },
     orderBy: { name: "asc" },
     with: withOwner,
   });
@@ -170,7 +170,7 @@ export async function listDashboards(user: SessionUser): Promise<DashboardSummar
 /**
  * Answers one dashboard `user` sees, with its queries in order.
  *
- * @throws {HttpError} a 404 when there's no such dashboard, or it's someone else's personal one.
+ * @throws {HttpError} a 404 when there's no such dashboard, or it's someone else's private one.
  */
 export async function getDashboard(id: string, user: SessionUser): Promise<Dashboard> {
   return answer(id, user);
@@ -235,7 +235,7 @@ export async function updateDashboard(
     throw new HttpError(403, "Only its owner, or an editor or admin, can change this dashboard");
   }
   if (changes.scope !== undefined && changes.scope !== row.scope) {
-    // Making it personal would hide it from everyone else, and only its owner could undo that.
+    // Making it private would hide it from everyone else, and only its owner could undo that.
     if (row.ownerId !== user.id) {
       throw new HttpError(403, "Only the user who made this dashboard can change who sees it");
     }

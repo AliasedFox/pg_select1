@@ -71,7 +71,7 @@ describe("saving", () => {
     expect((await request("/api/saved-queries")).status).toBe(401);
   });
 
-  test("a query is personal unless shared, and names its connection and owner", async () => {
+  test("a query is private unless shared, and names its connection and owner", async () => {
     const viewer = await signedInAs("viewer");
 
     const saved = await save(viewer.cookie, {
@@ -84,7 +84,7 @@ describe("saving", () => {
       name: "Daily signups",
       description: null,
       sql: "select count(*) from users",
-      scope: "personal",
+      scope: "private",
       fdw: false,
       connection: { id: shop.id, name: shop.name },
       display: { type: "table" },
@@ -139,12 +139,12 @@ describe("saving", () => {
 
     const refused = await request(
       "/api/saved-queries",
-      json({ name: "Q", sql: "select 1", scope: "global", connectionId: shop.id }, viewer.cookie),
+      json({ name: "Q", sql: "select 1", scope: "public", connectionId: shop.id }, viewer.cookie),
     );
-    const shared = await save(editor.cookie, { scope: "global" });
+    const shared = await save(editor.cookie, { scope: "public" });
 
     expect(refused.status).toBe(403);
-    expect(shared.scope).toBe("global");
+    expect(shared.scope).toBe("public");
   });
 
   test("a hidden connection is only an admin's to save a query on", async () => {
@@ -170,11 +170,11 @@ describe("saving", () => {
 });
 
 describe("who sees what", () => {
-  test("a personal query is its owner's alone; a global one everyone's, sorted by name", async () => {
+  test("a private query is its owner's alone; a public one everyone's, sorted by name", async () => {
     const owner = await signedInAs("editor");
     const other = await signedInAs("viewer");
     const mine = await save(owner.cookie, { name: "b mine" });
-    const shared = await save(owner.cookie, { name: "a shared", scope: "global" });
+    const shared = await save(owner.cookie, { name: "a shared", scope: "public" });
 
     const ownerIds = (await list(owner.cookie)).map((q) => q.id);
     const otherIds = (await list(other.cookie)).map((q) => q.id);
@@ -183,7 +183,7 @@ describe("who sees what", () => {
     expect(ownerIds.indexOf(shared.id)).toBeLessThan(ownerIds.indexOf(mine.id));
     expect(otherIds).toContain(shared.id);
     expect(otherIds).not.toContain(mine.id);
-    // Not even an admin sees someone else's personal query.
+    // Not even an admin sees someone else's private query.
     expect(adminIds).not.toContain(mine.id);
     const res = await request(`/api/saved-queries/${mine.id}`, {
       headers: { cookie: admin.cookie },
@@ -193,7 +193,7 @@ describe("who sees what", () => {
 
   test("someone who can't explore a query's connection doesn't see it in the query", async () => {
     const viewer = await signedInAs("viewer");
-    const saved = await save(admin.cookie, { scope: "global", connectionId: hidden.id });
+    const saved = await save(admin.cookie, { scope: "public", connectionId: hidden.id });
 
     const res = await request(`/api/saved-queries/${saved.id}`, {
       headers: { cookie: viewer.cookie },
@@ -311,11 +311,11 @@ describe("changing and deleting", () => {
     expect(String(cause)).toContain("saved_queries_fdw_no_connection");
   });
 
-  test("an editor changes and deletes anyone's global query; a viewer can't", async () => {
+  test("an editor changes and deletes anyone's public query; a viewer can't", async () => {
     const owner = await signedInAs("editor");
     const editor = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const saved = await save(owner.cookie, { scope: "global" });
+    const saved = await save(owner.cookie, { scope: "public" });
 
     const byViewer = await request(
       `/api/saved-queries/${saved.id}`,
@@ -349,20 +349,20 @@ describe("changing and deleting", () => {
     const owner = await signedInAs("editor");
     const editor = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const shared = await save(owner.cookie, { scope: "global" });
+    const shared = await save(owner.cookie, { scope: "public" });
     const viewers = await save(viewer.cookie);
 
     const byEditor = await request(
       `/api/saved-queries/${shared.id}`,
-      json({ scope: "personal" }, editor.cookie, "PATCH"),
+      json({ scope: "private" }, editor.cookie, "PATCH"),
     );
     const byViewer = await request(
       `/api/saved-queries/${viewers.id}`,
-      json({ scope: "global" }, viewer.cookie, "PATCH"),
+      json({ scope: "public" }, viewer.cookie, "PATCH"),
     );
     const byOwner = await request(
       `/api/saved-queries/${shared.id}`,
-      json({ scope: "personal" }, owner.cookie, "PATCH"),
+      json({ scope: "private" }, owner.cookie, "PATCH"),
     );
 
     expect(byEditor.status).toBe(403);
@@ -372,7 +372,7 @@ describe("changing and deleting", () => {
     expect((await list(editor.cookie)).map((q) => q.id)).not.toContain(shared.id);
   });
 
-  test("someone else's personal query is missing to them", async () => {
+  test("someone else's private query is missing to them", async () => {
     const owner = await signedInAs("viewer");
     const other = await signedInAs("editor");
     const saved = await save(owner.cookie);
@@ -402,10 +402,10 @@ describe("what goes with what", () => {
     expect(savedQuery.parse(await res.json()).connection).toBeNull();
   });
 
-  test("deleting a user deletes their personal queries and keeps their global ones", async () => {
+  test("deleting a user deletes their private queries and keeps their public ones", async () => {
     const leaving = await signedInAs("editor");
-    const personal = await save(leaving.cookie);
-    const shared = await save(leaving.cookie, { scope: "global" });
+    const privateOne = await save(leaving.cookie);
+    const shared = await save(leaving.cookie, { scope: "public" });
 
     const res = await request(`/api/users/${leaving.id}`, {
       method: "DELETE",
@@ -413,7 +413,7 @@ describe("what goes with what", () => {
     });
 
     expect(res.status).toBe(204);
-    expect(await db.query.savedQueries.findFirst({ where: { id: personal.id } })).toBeUndefined();
+    expect(await db.query.savedQueries.findFirst({ where: { id: privateOne.id } })).toBeUndefined();
     const kept = (await list(admin.cookie)).find((q) => q.id === shared.id);
     expect(kept?.owner).toBeNull();
   });

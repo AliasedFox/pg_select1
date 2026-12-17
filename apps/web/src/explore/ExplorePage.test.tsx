@@ -746,7 +746,7 @@ test("is in the header for everyone", async () => {
   );
 });
 
-test("saves the SQL as a personal query on the database picked, and keeps it open", async () => {
+test("saves the SQL as a private query on the database picked, and keeps it open", async () => {
   let sent: unknown;
   server.use(
     http.post("/api/saved-queries", async ({ request }) => {
@@ -781,7 +781,7 @@ test("saves the SQL as a personal query on the database picked, and keeps it ope
     name: "One",
     description: null,
     sql: "select 1",
-    scope: "personal",
+    scope: "private",
     fdw: false,
     connectionId: shop?.id,
     display: { type: "table" },

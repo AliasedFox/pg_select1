@@ -43,7 +43,7 @@ async function make(cookie: string, overrides: Record<string, unknown> = {}) {
       {
         name: `Folder ${crypto.randomUUID().slice(0, 8)}`,
         kind: "query",
-        scope: "personal",
+        scope: "private",
         ...overrides,
       },
       cookie,
@@ -103,7 +103,7 @@ describe("making", () => {
     expect(top).toMatchObject({
       name: "Reports",
       kind: "dashboard",
-      scope: "personal",
+      scope: "private",
       parentId: null,
       owner: { id: viewer.id },
       canEdit: true,
@@ -121,30 +121,27 @@ describe("making", () => {
     );
     const byViewer = await request(
       "/api/folders",
-      json({ name: "Shared", kind: "query", scope: "global" }, viewer.cookie),
+      json({ name: "Shared", kind: "query", scope: "public" }, viewer.cookie),
     );
-    const byEditor = await make(editor.cookie, { scope: "global" });
+    const byEditor = await make(editor.cookie, { scope: "public" });
 
     expect(unchosen.status).toBe(400);
     expect(byViewer.status).toBe(403);
-    expect(byEditor.scope).toBe("global");
+    expect(byEditor.scope).toBe("public");
   });
 
   test("a folder goes only in one of the same kind and scope", async () => {
     const editor = await signedInAs("editor");
     const queries = await make(editor.cookie);
-    const shared = await make(editor.cookie, { scope: "global" });
+    const shared = await make(editor.cookie, { scope: "public" });
 
     const otherKind = await request(
       "/api/folders",
-      json(
-        { name: "x", kind: "dashboard", scope: "personal", parentId: queries.id },
-        editor.cookie,
-      ),
+      json({ name: "x", kind: "dashboard", scope: "private", parentId: queries.id }, editor.cookie),
     );
     const otherScope = await request(
       "/api/folders",
-      json({ name: "x", kind: "query", scope: "personal", parentId: shared.id }, editor.cookie),
+      json({ name: "x", kind: "query", scope: "private", parentId: shared.id }, editor.cookie),
     );
 
     expect(otherKind.status).toBe(400);
@@ -154,29 +151,29 @@ describe("making", () => {
 });
 
 describe("who sees what", () => {
-  test("a personal folder is its owner's alone; a global one everyone's", async () => {
+  test("a private folder is its owner's alone; a public one everyone's", async () => {
     const owner = await signedInAs("editor");
     const other = await signedInAs("viewer");
-    const personal = await make(owner.cookie);
-    const shared = await make(owner.cookie, { scope: "global" });
+    const privateOne = await make(owner.cookie);
+    const shared = await make(owner.cookie, { scope: "public" });
 
     const theirs = (await list(other.cookie)).map((f) => f.id);
     const inSomeoneElses = await request(
       "/api/folders",
-      json({ name: "x", kind: "query", scope: "personal", parentId: personal.id }, other.cookie),
+      json({ name: "x", kind: "query", scope: "private", parentId: privateOne.id }, other.cookie),
     );
 
     expect(theirs).toContain(shared.id);
-    expect(theirs).not.toContain(personal.id);
+    expect(theirs).not.toContain(privateOne.id);
     expect(inSomeoneElses.status).toBe(404);
-    expect((await patch(personal.id, { name: "Mine" }, other.cookie)).status).toBe(404);
+    expect((await patch(privateOne.id, { name: "Mine" }, other.cookie)).status).toBe(404);
   });
 
-  test("editors and admins change anyone's global folder; a viewer can't", async () => {
+  test("editors and admins change anyone's public folder; a viewer can't", async () => {
     const owner = await signedInAs("editor");
     const editor = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const shared = await make(owner.cookie, { scope: "global" });
+    const shared = await make(owner.cookie, { scope: "public" });
 
     const asViewer = (await list(viewer.cookie)).find((f) => f.id === shared.id);
     const byViewer = await patch(shared.id, { name: "Viewer's" }, viewer.cookie);
@@ -197,7 +194,7 @@ describe("renaming and moving", () => {
 
     const res = await patch(
       moving.id,
-      { name: "Weekly", parentId: parent.id, scope: "global", kind: "dashboard" },
+      { name: "Weekly", parentId: parent.id, scope: "public", kind: "dashboard" },
       editor.cookie,
     );
     const moved = folder.parse(await res.json());
@@ -208,7 +205,7 @@ describe("renaming and moving", () => {
     expect(moved).toMatchObject({
       name: "Weekly",
       parentId: parent.id,
-      scope: "personal",
+      scope: "private",
       kind: "query",
     });
     expect(back).toMatchObject({ name: "Weekly", parentId: null });
@@ -232,7 +229,7 @@ describe("renaming and moving", () => {
     const editor = await signedInAs("editor");
     const moving = await make(editor.cookie);
     const dashboards = await make(editor.cookie, { kind: "dashboard" });
-    const shared = await make(editor.cookie, { scope: "global" });
+    const shared = await make(editor.cookie, { scope: "public" });
 
     expect((await patch(moving.id, { parentId: dashboards.id }, editor.cookie)).status).toBe(400);
     expect((await patch(moving.id, { parentId: shared.id }, editor.cookie)).status).toBe(400);
@@ -261,12 +258,12 @@ describe("deleting", () => {
     expect(await db.query.folders.findFirst({ where: { id: empty.id } })).toBeUndefined();
   });
 
-  test("deleting a user deletes their personal folders and keeps their global ones", async () => {
+  test("deleting a user deletes their private folders and keeps their public ones", async () => {
     const leaving = await signedInAs("editor");
-    const personal = await make(leaving.cookie);
-    await make(leaving.cookie, { parentId: personal.id });
-    expect((await saveQuery(leaving.cookie, { folderId: personal.id })).status).toBe(201);
-    const shared = await make(leaving.cookie, { scope: "global" });
+    const privateOne = await make(leaving.cookie);
+    await make(leaving.cookie, { parentId: privateOne.id });
+    expect((await saveQuery(leaving.cookie, { folderId: privateOne.id })).status).toBe(201);
+    const shared = await make(leaving.cookie, { scope: "public" });
 
     const res = await request(`/api/users/${leaving.id}`, {
       method: "DELETE",
@@ -274,7 +271,7 @@ describe("deleting", () => {
     });
 
     expect(res.status).toBe(204);
-    expect(await db.query.folders.findFirst({ where: { id: personal.id } })).toBeUndefined();
+    expect(await db.query.folders.findFirst({ where: { id: privateOne.id } })).toBeUndefined();
     const kept = (await list(admin.cookie)).find((f) => f.id === shared.id);
     expect(kept?.owner).toBeNull();
   });
@@ -311,29 +308,29 @@ describe("what's in a folder", () => {
   test("something goes only in a folder of its kind and scope", async () => {
     const editor = await signedInAs("editor");
     const dashboards = await make(editor.cookie, { kind: "dashboard" });
-    const shared = await make(editor.cookie, { scope: "global" });
+    const shared = await make(editor.cookie, { scope: "public" });
 
     const otherKind = await saveQuery(editor.cookie, { folderId: dashboards.id });
     const otherScope = await saveQuery(editor.cookie, { folderId: shared.id });
     const dashboardInQueries = await request(
       "/api/dashboards",
-      json({ name: "Board", scope: "global", folderId: shared.id }, editor.cookie),
+      json({ name: "Board", scope: "public", folderId: shared.id }, editor.cookie),
     );
 
     expect(otherKind.status).toBe(400);
     expect(otherScope.status).toBe(400);
-    expect(await errorOf(otherScope)).toBe("Something of your own goes in a personal folder");
+    expect(await errorOf(otherScope)).toBe("Something of your own goes in a private folder");
     expect(dashboardInQueries.status).toBe(400);
   });
 
-  test("sharing something takes it out of its personal folder, unless it moves to a global one", async () => {
+  test("sharing something takes it out of its private folder, unless it moves to a public one", async () => {
     const editor = await signedInAs("editor");
-    const personal = await make(editor.cookie, { kind: "dashboard" });
-    const shared = await make(editor.cookie, { kind: "dashboard", scope: "global" });
+    const privateOne = await make(editor.cookie, { kind: "dashboard" });
+    const shared = await make(editor.cookie, { kind: "dashboard", scope: "public" });
     const made = async () => {
       const res = await request(
         "/api/dashboards",
-        json({ name: "Board", folderId: personal.id }, editor.cookie),
+        json({ name: "Board", folderId: privateOne.id }, editor.cookie),
       );
       return dashboard.parse(await res.json());
     };
@@ -342,32 +339,32 @@ describe("what's in a folder", () => {
 
     const out = await request(
       `/api/dashboards/${first.id}`,
-      json({ scope: "global" }, editor.cookie, "PATCH"),
+      json({ scope: "public" }, editor.cookie, "PATCH"),
     );
     const across = await request(
       `/api/dashboards/${second.id}`,
-      json({ scope: "global", folderId: shared.id }, editor.cookie, "PATCH"),
+      json({ scope: "public", folderId: shared.id }, editor.cookie, "PATCH"),
     );
 
-    expect(first.folderId).toBe(personal.id);
-    expect(dashboard.parse(await out.json())).toMatchObject({ scope: "global", folderId: null });
+    expect(first.folderId).toBe(privateOne.id);
+    expect(dashboard.parse(await out.json())).toMatchObject({ scope: "public", folderId: null });
     expect(dashboard.parse(await across.json())).toMatchObject({
-      scope: "global",
+      scope: "public",
       folderId: shared.id,
     });
   });
 
-  test("a viewer can't put something in a global folder", async () => {
+  test("a viewer can't put something in a public folder", async () => {
     const editor = await signedInAs("editor");
-    const shared = await make(editor.cookie, { scope: "global" });
+    const shared = await make(editor.cookie, { scope: "public" });
     const query = savedQuery.parse(
-      await (await saveQuery(editor.cookie, { scope: "global" })).json(),
+      await (await saveQuery(editor.cookie, { scope: "public" })).json(),
     );
     const viewer = await signedInAs("viewer");
-    // A viewer who owns a global query, as one who was an editor would.
+    // A viewer who owns a public query, as one who was an editor would.
     const demoted = await signedInAs("editor");
     const theirs = savedQuery.parse(
-      await (await saveQuery(demoted.cookie, { scope: "global" })).json(),
+      await (await saveQuery(demoted.cookie, { scope: "public" })).json(),
     );
     await request(`/api/users/${demoted.id}`, json({ role: "viewer" }, admin.cookie, "PATCH"));
 

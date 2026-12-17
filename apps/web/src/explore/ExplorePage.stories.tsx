@@ -88,7 +88,7 @@ export const SavedQueryOpen = meta.story({
   beforeEach: withAddress({ connection: "shop", query: savedQueries[0]?.id ?? "" }),
 });
 
-// Someone else's global query, for a viewer: it can only be saved as their own.
+// Someone else's public query, for a viewer: it can only be saved as their own.
 export const SavedQueryReadOnly = meta.story({
   args: { user: viewer },
   beforeEach(context) {

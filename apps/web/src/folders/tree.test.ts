@@ -9,7 +9,7 @@ function folder(id: string, name: string, parentId: string | null = null, canEdi
     id,
     name,
     kind: "query",
-    scope: "global",
+    scope: "public",
     parentId,
     owner: null,
     canEdit,

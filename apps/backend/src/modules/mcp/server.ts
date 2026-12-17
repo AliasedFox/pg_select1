@@ -55,7 +55,7 @@ const dashboardId = z
 
 // What each dashboard tool says about the fields it takes, so a client fills them in right.
 const dashboardFields =
-  "`scope` is `personal` (only you see it) or `global` (everyone signed in; only editors and " +
+  "`scope` is `private` (only you see it) or `public` (everyone signed in; only editors and " +
   "admins can share one). `refreshMinutes` is how often it runs its queries again while it's " +
   "open: 3, 5, 10, 15, 30 or 60, or null for only when asked. `items` is what's on it, first " +
   "one first: each a saved query, `{ savedQueryId }`, or a title over the queries after it, " +
@@ -145,7 +145,7 @@ function folderPaths(folders: Folder[]): Map<string, string> {
 }
 
 // `item` with the path of its folder. Its folder is always one its viewer sees, being of its
-// scope and, when personal, its owner's.
+// scope and, when private, its owner's.
 function located<T extends { folderId: string | null }>(item: T, paths: Map<string, string>) {
   return {
     ...item,
@@ -188,8 +188,8 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "List dashboards",
       description:
-        "Lists the dashboards in pg_select1 that you see, by name: every global one and your " +
-        "personal ones, each with how many queries are on it, the folder it's in and whether " +
+        "Lists the dashboards in pg_select1 that you see, by name: every public one and your " +
+        "private ones, each with how many queries are on it, the folder it's in and whether " +
         "you can change it.",
       outputSchema: z.object({ dashboards: z.array(dashboardSummary.extend({ folderPath })) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -207,7 +207,7 @@ export function createMcpServer(user: SessionUser): McpServer {
       title: "Get dashboard",
       description:
         "Answers one dashboard with what's on it, in order: saved queries, with their SQL, and " +
-        "titles. A query's `savedQuery` is null when it's someone else's personal query.",
+        "titles. A query's `savedQuery` is null when it's someone else's private query.",
       inputSchema: z.object({ id: dashboardId }),
       outputSchema: locatedDashboard,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -219,7 +219,7 @@ export function createMcpServer(user: SessionUser): McpServer {
     "create_dashboard",
     {
       title: "Create dashboard",
-      description: `Makes a dashboard, personal unless \`scope\` says global. ${dashboardFields}`,
+      description: `Makes a dashboard, private unless \`scope\` says public. ${dashboardFields}`,
       inputSchema: createDashboardRequest.extend({ folderId: folderToPutIn.default(null) }),
       outputSchema: locatedDashboard,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -277,8 +277,8 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "List folders",
       description:
-        "Lists the folders in pg_select1 that you see, by name: every global one and your " +
-        "personal ones. Each holds saved queries (`kind` `query`) or dashboards (`dashboard`) " +
+        "Lists the folders in pg_select1 that you see, by name: every public one and your " +
+        "private ones. Each holds saved queries (`kind` `query`) or dashboards (`dashboard`) " +
         "of its own `scope` only, and folders of the same kind and scope; `parentId` is the " +
         "folder it's in, null at the top, and `path` its name after theirs. `canEdit` is " +
         "whether you can rename, move or delete it and put things in it.",
@@ -299,9 +299,9 @@ export function createMcpServer(user: SessionUser): McpServer {
       description:
         "Makes a folder of saved queries (`kind` `query`) or of dashboards (`dashboard`), at " +
         "the top or in `parentId`, a folder of the same kind and scope from list_folders. " +
-        "`scope` is `personal`, for your own queries or dashboards, or `global`, for those " +
+        "`scope` is `private`, for your own queries or dashboards, or `public`, for those " +
         "shared with everyone, which only editors and admins can make; it can't change " +
-        "afterwards. The queries you save here are personal, so they go in personal folders.",
+        "afterwards. The queries you save here are private, so they go in private folders.",
       inputSchema: createFolderRequest.extend({
         parentId: folderToPutIn
           .default(null)
@@ -365,8 +365,8 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "List saved queries",
       description:
-        "Lists the saved queries in pg_select1 that you see, by name: every global one and your " +
-        "personal ones, each with its SQL, where it runs, the folder it's in and whether you " +
+        "Lists the saved queries in pg_select1 that you see, by name: every public one and your " +
+        "private ones, each with its SQL, where it runs, the folder it's in and whether you " +
         "can change it.",
       outputSchema: z.object({ savedQueries: z.array(locatedSavedQuery) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -397,11 +397,11 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "Create saved query",
       description:
-        "Saves a query, personal: only you see it, until you share it from the web app. It " +
+        "Saves a query, private: only you see it, until you share it from the web app. It " +
         "isn't run, so one that fails is saved as it is. `folderId` puts it in one of your " +
-        "personal folders of queries. " +
+        "private folders of queries. " +
         `${savedQueryCheck} ${savedQueryFieldsHelp}`,
-      // Personal only: sharing one with everyone is for the user to do, in the web app.
+      // Private only: sharing one with everyone is for the user to do, in the web app.
       inputSchema: checkSavedQueryPlace(
         savedQueryFields.omit({ scope: true }).extend({ folderId: folderToPutIn.default(null) }),
       ),
@@ -409,7 +409,7 @@ export function createMcpServer(user: SessionUser): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (input) =>
-      answer(await withFolder(createSavedQuery({ ...input, scope: "personal" }, user))),
+      answer(await withFolder(createSavedQuery({ ...input, scope: "private" }, user))),
   );
 
   server.registerTool(

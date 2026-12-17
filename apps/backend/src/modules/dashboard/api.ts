@@ -13,8 +13,8 @@ import {
 const dashboardParams = z.object({ id: z.uuid({ message: "There's no such dashboard" }) });
 
 /**
- * Dashboards, for anyone signed in: listing the ones they see (every global one and their own
- * personal ones), making one, changing it, its queries included, and deleting it. Who may share
+ * Dashboards, for anyone signed in: listing the ones they see (every public one and their own
+ * private ones), making one, changing it, its queries included, and deleting it. Who may share
  * and change them goes as for saved queries.
  */
 export const endpoints: Endpoint[] = [

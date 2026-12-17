@@ -11,15 +11,17 @@ import { server } from "../../test/server";
 
 const [overview, weekly] = dashboards;
 
-test("lists personal dashboards, then global ones", async () => {
+test("lists private dashboards, then public ones", async () => {
   renderApp("/dashboards");
 
   const overviewRow = (await screen.findByRole("link", { name: "Shop overview" })).closest("tr");
-  const personal = screen.getByRole("region", { name: "Personal" });
-  const global = screen.getByRole("region", { name: "Global" });
-  expect(personal.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(personal).getByRole("link", { name: "Weekly review" })).toBeDefined();
-  expect(global.contains(overviewRow)).toBe(true);
+  const privateRegion = screen.getByRole("region", { name: "Private" });
+  const publicRegion = screen.getByRole("region", { name: "Public" });
+  expect(
+    privateRegion.compareDocumentPosition(publicRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(privateRegion).getByRole("link", { name: "Weekly review" })).toBeDefined();
+  expect(publicRegion.contains(overviewRow)).toBe(true);
   expect(within(overviewRow!).getByText("3")).toBeDefined();
   expect(within(overviewRow!).getByText(overview!.description!)).toBeDefined();
   const nav = screen.getByRole("navigation", { name: "Main" });
@@ -64,7 +66,7 @@ test("makes a dashboard with a title and description, and opens it", async () =>
   expect(sent).toEqual({
     name: "Ops",
     description: "For on-call",
-    scope: "personal",
+    scope: "private",
     refreshMinutes: null,
     items: [],
     folderId: null,
@@ -90,7 +92,7 @@ test("changes a dashboard's title and description", async () => {
   await user.click(form.getByRole("button", { name: "Save" }));
 
   expect(await screen.findByRole("link", { name: "Monthly review" })).toBeDefined();
-  expect(sent).toEqual({ name: "Monthly review", description: null, scope: "personal" });
+  expect(sent).toEqual({ name: "Monthly review", description: null, scope: "private" });
 });
 
 test("deletes a dashboard", async () => {

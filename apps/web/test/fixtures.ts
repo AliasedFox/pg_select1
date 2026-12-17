@@ -303,8 +303,8 @@ export const signupRows: QueryResult = {
 };
 
 /**
- * The saved queries `GET /api/saved-queries` answers by default, by name: a global one on shop,
- * the admin's own personal one, and an editor's global one whose database was deleted.
+ * The saved queries `GET /api/saved-queries` answers by default, by name: a public one on shop,
+ * the admin's own private one, and an editor's public one whose database was deleted.
  */
 export const savedQueries: SavedQuery[] = [
   {
@@ -312,7 +312,7 @@ export const savedQueries: SavedQuery[] = [
     name: "Daily signups",
     description: "New customers per day, oldest first",
     sql: "select date_trunc('day', created_at) as day, count(*)\nfrom customers\ngroup by 1\norder by 1",
-    scope: "global",
+    scope: "public",
     fdw: false,
     connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
@@ -327,7 +327,7 @@ export const savedQueries: SavedQuery[] = [
     name: "Open orders",
     description: null,
     sql: "select * from reporting.open_orders",
-    scope: "personal",
+    scope: "private",
     fdw: false,
     connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
@@ -342,7 +342,7 @@ export const savedQueries: SavedQuery[] = [
     name: "Unpaid invoices",
     description: "Invoices sent more than 30 days ago that nobody has paid",
     sql: "select * from invoices where paid_at is null and sent_at < now() - interval '30 days'",
-    scope: "global",
+    scope: "public",
     fdw: false,
     connection: null,
     display: { type: "table" },
@@ -363,7 +363,7 @@ export const multiDatabaseQuery: SavedQuery = {
   name: "Orders by status",
   description: "Shop's orders, read through postgres_fdw",
   sql: "select status, count(*)\nfrom shop__public.orders\ngroup by 1",
-  scope: "global",
+  scope: "public",
   fdw: true,
   connection: null,
   display: { type: "table" },
@@ -375,7 +375,7 @@ export const multiDatabaseQuery: SavedQuery = {
 };
 
 // A dashboard's queries and titles as the API answers them, each query from the saved queries
-// above by id, and as someone else's personal query for any other.
+// above by id, and as someone else's private query for any other.
 function itemsOf(items: DashboardItemInput[], prefix: string): Dashboard["items"] {
   return items.map(({ savedQueryId, title }, index) =>
     savedQueryId
@@ -395,15 +395,15 @@ function queryCount(items: DashboardItemInput[]): number {
 }
 
 /**
- * The dashboards `GET /api/dashboards/:id` answers by default, by title: a global one with two
- * saved queries and someone else's personal one, and the admin's own empty one.
+ * The dashboards `GET /api/dashboards/:id` answers by default, by title: a public one with two
+ * saved queries and someone else's private one, and the admin's own empty one.
  */
 export const dashboards: Dashboard[] = [
   {
     id: "0199a1b2-0000-7000-8000-0000000000d1",
     name: "Shop overview",
     description: "How the shop's doing: who signs up, and what's waiting to ship",
-    scope: "global",
+    scope: "public",
     itemCount: 3,
     refreshMinutes: null,
     folderId: null,
@@ -424,7 +424,7 @@ export const dashboards: Dashboard[] = [
     id: "0199a1b2-0000-7000-8000-0000000000d2",
     name: "Weekly review",
     description: null,
-    scope: "personal",
+    scope: "private",
     itemCount: 0,
     refreshMinutes: null,
     folderId: null,
@@ -442,15 +442,15 @@ export const dashboardSummaries: DashboardSummary[] = dashboards.map(
 );
 
 /**
- * The folders `GET /api/folders` answers by default, by name, each empty: for queries, a global
- * one with another in it and the admin's own personal one; for dashboards, a global one.
+ * The folders `GET /api/folders` answers by default, by name, each empty: for queries, a public
+ * one with another in it and the admin's own private one; for dashboards, a public one.
  */
 export const folders: Folder[] = [
   {
     id: "0199a1b2-0000-7000-8000-0000000000f1",
     name: "Finance",
     kind: "query",
-    scope: "global",
+    scope: "public",
     parentId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
@@ -461,7 +461,7 @@ export const folders: Folder[] = [
     id: "0199a1b2-0000-7000-8000-0000000000f2",
     name: "Month end",
     kind: "query",
-    scope: "global",
+    scope: "public",
     parentId: "0199a1b2-0000-7000-8000-0000000000f1",
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
@@ -472,7 +472,7 @@ export const folders: Folder[] = [
     id: "0199a1b2-0000-7000-8000-0000000000f3",
     name: "Scratch",
     kind: "query",
-    scope: "personal",
+    scope: "private",
     parentId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
@@ -483,7 +483,7 @@ export const folders: Folder[] = [
     id: "0199a1b2-0000-7000-8000-0000000000f4",
     name: "Teams",
     kind: "dashboard",
-    scope: "global",
+    scope: "public",
     parentId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,

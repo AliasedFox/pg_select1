@@ -2,8 +2,8 @@ import type { QueryScope } from "@pg_select1/shared";
 import type { ReactNode } from "react";
 
 const headings: Record<QueryScope, { title: string; description: string }> = {
-  personal: { title: "Personal", description: "Yours alone." },
-  global: { title: "Global", description: "Everyone signed in sees these." },
+  private: { title: "Private", description: "Yours alone." },
+  public: { title: "Public", description: "Everyone signed in sees these." },
 };
 
 /**
@@ -28,7 +28,7 @@ export function ScopeSection({
       <div className="flex items-baseline gap-2">
         <h2 id={id} className="flex items-center gap-2 font-medium">
           <span
-            className={`size-1.5 rounded-full ${scope === "global" ? "bg-highlight" : "bg-muted-foreground"}`}
+            className={`size-1.5 rounded-full ${scope === "public" ? "bg-highlight" : "bg-muted-foreground"}`}
             aria-hidden
           />
           {title}

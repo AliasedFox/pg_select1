@@ -101,7 +101,7 @@ describe("making", () => {
     expect((await request("/api/dashboards")).status).toBe(401);
   });
 
-  test("a dashboard is personal unless shared, with its queries in the order given", async () => {
+  test("a dashboard is private unless shared, with its queries in the order given", async () => {
     const viewer = await signedInAs("viewer");
     const first = await saveQuery(viewer.cookie);
     const second = await saveQuery(viewer.cookie);
@@ -115,7 +115,7 @@ describe("making", () => {
     expect(made).toMatchObject({
       name: "Signups",
       description: null,
-      scope: "personal",
+      scope: "private",
       itemCount: 2,
       owner: { id: viewer.id },
       canEdit: true,
@@ -176,12 +176,12 @@ describe("making", () => {
 
     const refused = await request(
       "/api/dashboards",
-      json({ name: "D", scope: "global" }, viewer.cookie),
+      json({ name: "D", scope: "public" }, viewer.cookie),
     );
-    const shared = await make(editor.cookie, { scope: "global" });
+    const shared = await make(editor.cookie, { scope: "public" });
 
     expect(refused.status).toBe(403);
-    expect(shared.scope).toBe("global");
+    expect(shared.scope).toBe("public");
   });
 
   test("only queries its maker sees go on a dashboard", async () => {
@@ -200,11 +200,11 @@ describe("making", () => {
 });
 
 describe("who sees what", () => {
-  test("a personal dashboard is its owner's alone; a global one everyone's, by name", async () => {
+  test("a private dashboard is its owner's alone; a public one everyone's, by name", async () => {
     const owner = await signedInAs("editor");
     const other = await signedInAs("viewer");
     const mine = await make(owner.cookie, { name: "b mine" });
-    const shared = await make(owner.cookie, { name: "a shared", scope: "global" });
+    const shared = await make(owner.cookie, { name: "a shared", scope: "public" });
 
     const ownerIds = (await list(owner.cookie)).map((d) => d.id);
     const otherIds = (await list(other.cookie)).map((d) => d.id);
@@ -213,24 +213,24 @@ describe("who sees what", () => {
     expect(ownerIds.indexOf(shared.id)).toBeLessThan(ownerIds.indexOf(mine.id));
     expect(otherIds).toContain(shared.id);
     expect(otherIds).not.toContain(mine.id);
-    // Not even an admin sees someone else's personal dashboard.
+    // Not even an admin sees someone else's private dashboard.
     expect(adminIds).not.toContain(mine.id);
     expect((await get(mine.id, admin.cookie)).status).toBe(404);
   });
 
-  test("someone else's personal query on a global dashboard is there, but not to see", async () => {
+  test("someone else's private query on a public dashboard is there, but not to see", async () => {
     const owner = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const personal = await saveQuery(owner.cookie);
-    const shared = await saveQuery(owner.cookie, { scope: "global" });
+    const privateOne = await saveQuery(owner.cookie);
+    const shared = await saveQuery(owner.cookie, { scope: "public" });
     const made = await make(owner.cookie, {
-      scope: "global",
-      items: itemsOf(personal.id, shared.id),
+      scope: "public",
+      items: itemsOf(privateOne.id, shared.id),
     });
 
     const seen = dashboard.parse(await (await get(made.id, viewer.cookie)).json());
 
-    expect(contents(seen)).toEqual([personal.id, shared.id]);
+    expect(contents(seen)).toEqual([privateOne.id, shared.id]);
     expect(queriesOn(seen).map((query) => query?.id ?? null)).toEqual([null, shared.id]);
   });
 });
@@ -321,28 +321,28 @@ describe("changing and deleting", () => {
     expect(dashboard.parse(await off.json()).refreshMinutes).toBeNull();
   });
 
-  test("an editor keeps someone else's personal query on a dashboard they change", async () => {
+  test("an editor keeps someone else's private query on a dashboard they change", async () => {
     const owner = await signedInAs("editor");
     const editor = await signedInAs("editor");
-    const personal = await saveQuery(owner.cookie);
-    const shared = await saveQuery(editor.cookie, { scope: "global" });
-    const made = await make(owner.cookie, { scope: "global", items: itemsOf(personal.id) });
+    const privateOne = await saveQuery(owner.cookie);
+    const shared = await saveQuery(editor.cookie, { scope: "public" });
+    const made = await make(owner.cookie, { scope: "public", items: itemsOf(privateOne.id) });
 
     const res = await request(
       `/api/dashboards/${made.id}`,
-      json({ items: itemsOf(shared.id, personal.id) }, editor.cookie, "PATCH"),
+      json({ items: itemsOf(shared.id, privateOne.id) }, editor.cookie, "PATCH"),
     );
 
     expect(res.status).toBe(200);
     const changed = dashboard.parse(await res.json());
-    expect(contents(changed)).toEqual([shared.id, personal.id]);
+    expect(contents(changed)).toEqual([shared.id, privateOne.id]);
   });
 
-  test("an editor changes and deletes anyone's global dashboard; a viewer can't", async () => {
+  test("an editor changes and deletes anyone's public dashboard; a viewer can't", async () => {
     const owner = await signedInAs("editor");
     const editor = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const made = await make(owner.cookie, { scope: "global" });
+    const made = await make(owner.cookie, { scope: "public" });
 
     const byViewer = await request(
       `/api/dashboards/${made.id}`,
@@ -375,15 +375,15 @@ describe("changing and deleting", () => {
   test("only its owner changes who sees a dashboard", async () => {
     const owner = await signedInAs("editor");
     const editor = await signedInAs("editor");
-    const made = await make(owner.cookie, { scope: "global" });
+    const made = await make(owner.cookie, { scope: "public" });
 
     const byEditor = await request(
       `/api/dashboards/${made.id}`,
-      json({ scope: "personal" }, editor.cookie, "PATCH"),
+      json({ scope: "private" }, editor.cookie, "PATCH"),
     );
     const byOwner = await request(
       `/api/dashboards/${made.id}`,
-      json({ scope: "personal" }, owner.cookie, "PATCH"),
+      json({ scope: "private" }, owner.cookie, "PATCH"),
     );
 
     expect(byEditor.status).toBe(403);
@@ -414,10 +414,10 @@ describe("what goes with what", () => {
     expect(await db.query.savedQueries.findFirst({ where: { id: kept.id } })).toBeDefined();
   });
 
-  test("deleting a user deletes their personal dashboards and keeps their global ones", async () => {
+  test("deleting a user deletes their private dashboards and keeps their public ones", async () => {
     const leaving = await signedInAs("editor");
-    const personal = await make(leaving.cookie);
-    const shared = await make(leaving.cookie, { scope: "global" });
+    const privateOne = await make(leaving.cookie);
+    const shared = await make(leaving.cookie, { scope: "public" });
 
     const res = await request(`/api/users/${leaving.id}`, {
       method: "DELETE",
@@ -425,7 +425,7 @@ describe("what goes with what", () => {
     });
 
     expect(res.status).toBe(204);
-    expect(await db.query.dashboards.findFirst({ where: { id: personal.id } })).toBeUndefined();
+    expect(await db.query.dashboards.findFirst({ where: { id: privateOne.id } })).toBeUndefined();
     const kept = (await list(admin.cookie)).find((d) => d.id === shared.id);
     expect(kept?.owner).toBeNull();
   });

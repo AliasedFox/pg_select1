@@ -1,0 +1,138 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5a1ee930-b9ee-4d2e-8fb9-b15e09222bec",
+  "prevIds": [
+    "c5684668-5986-4d24-8dd2-bdd0e87af935"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "dashboards",
+        "scope"
+      ],
+      "writes": [
+        "s|colprop|public.dashboards.scope.default"
+      ],
+      "reads": [
+        "n|tbl|public.dashboards",
+        "n|sch|public",
+        "n|col|public.dashboards.scope"
+      ],
+      "sqlHash": "0cd03221b9a3f733"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "saved_queries",
+        "scope"
+      ],
+      "writes": [
+        "s|colprop|public.saved_queries.scope.default"
+      ],
+      "reads": [
+        "n|tbl|public.saved_queries",
+        "n|sch|public",
+        "n|col|public.saved_queries.scope"
+      ],
+      "sqlHash": "5d1ac4d35feb0931"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "dashboards"
+      ],
+      "writes": [
+        "s|ck|public.dashboards.dashboards_scope_check"
+      ],
+      "reads": [
+        "n|tbl|public.dashboards",
+        "n|sch|public",
+        "n|col|public.dashboards.scope",
+        "e|col|public.dashboards.scope"
+      ],
+      "sqlHash": "7c6b9c97327064bb"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "saved_queries"
+      ],
+      "writes": [
+        "s|ck|public.saved_queries.saved_queries_scope_check"
+      ],
+      "reads": [
+        "n|tbl|public.saved_queries",
+        "n|sch|public",
+        "n|col|public.saved_queries.scope",
+        "e|col|public.saved_queries.scope"
+      ],
+      "sqlHash": "454f970d359fb0fc"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "folders"
+      ],
+      "writes": [
+        "s|ck|public.folders.folders_scope_check"
+      ],
+      "reads": [
+        "n|tbl|public.folders",
+        "n|sch|public",
+        "n|col|public.folders.scope",
+        "e|col|public.folders.scope"
+      ],
+      "sqlHash": "28e0eb51bb58f9d5"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"dashboards\",\"scope\"]",
+      "set": {
+        "default": "'private'"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"saved_queries\",\"scope\"]",
+      "set": {
+        "default": "'private'"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"dashboards\",\"dashboards_scope_check\"]",
+      "set": {
+        "value": "\"scope\" IN ('private', 'public')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"saved_queries\",\"saved_queries_scope_check\"]",
+      "set": {
+        "value": "\"scope\" IN ('private', 'public')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"folders\",\"folders_scope_check\"]",
+      "set": {
+        "value": "\"scope\" IN ('private', 'public')"
+      }
+    }
+  ]
+}
