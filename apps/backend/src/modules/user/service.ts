@@ -191,15 +191,15 @@ export async function deleteUser(id: string, actingUserId: string): Promise<void
 
   await db.transaction(async (tx) => {
     await tx.delete(verifications).where(eq(verifications.value, id));
-    // Their personal queries, dashboards and folders go with them; their global ones stay, with
+    // Their private queries, dashboards and folders go with them; their public ones stay, with
     // no owner.
     await tx
       .delete(dashboards)
-      .where(and(eq(dashboards.ownerId, id), eq(dashboards.scope, "personal")));
+      .where(and(eq(dashboards.ownerId, id), eq(dashboards.scope, "private")));
     await tx
       .delete(savedQueries)
-      .where(and(eq(savedQueries.ownerId, id), eq(savedQueries.scope, "personal")));
-    await tx.delete(folders).where(and(eq(folders.ownerId, id), eq(folders.scope, "personal")));
+      .where(and(eq(savedQueries.ownerId, id), eq(savedQueries.scope, "private")));
+    await tx.delete(folders).where(and(eq(folders.ownerId, id), eq(folders.scope, "private")));
     // Sessions and accounts go with it, by their foreign keys' `ON DELETE CASCADE`.
     await tx.delete(users).where(eq(users.id, id));
   });

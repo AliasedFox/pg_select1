@@ -48,18 +48,18 @@ const withOwnerAndConnection = {
   connection: { columns: { id: true, name: true, visible: true } },
 } as const;
 
-// A personal query is its owner's alone; a global one is everyone's.
+// A private query is its owner's alone; a public one is everyone's.
 function canSee(row: SavedQueryRow, user: SessionUser): boolean {
-  return row.scope === "global" || row.ownerId === user.id;
+  return row.scope === "public" || row.ownerId === user.id;
 }
 
-// Its owner can change a query; editors and admins can change any global one too.
+// Its owner can change a query; editors and admins can change any public one too.
 function canEdit(row: SavedQueryRow, user: SessionUser): boolean {
-  return row.ownerId === user.id || (row.scope === "global" && user.role !== "viewer");
+  return row.ownerId === user.id || (row.scope === "public" && user.role !== "viewer");
 }
 
 function ensureCanShare(scope: QueryScope, user: SessionUser): void {
-  if (scope === "global" && user.role === "viewer") {
+  if (scope === "public" && user.role === "viewer") {
     throw new HttpError(403, "Only editors and admins can share a query with everyone");
   }
 }
@@ -124,7 +124,7 @@ async function findVisible(id: string, user: SessionUser): Promise<SavedQueryRow
     where: { id },
     with: withOwnerAndConnection,
   });
-  // Someone else's personal query is as good as missing.
+  // Someone else's private query is as good as missing.
   if (!row || !canSee(row, user)) throw new HttpError(404, "There's no such saved query");
   return row;
 }
@@ -133,10 +133,10 @@ async function answer(id: string, user: SessionUser): Promise<SavedQuery> {
   return toSavedQuery(await findVisible(id, user), user);
 }
 
-/** Answers the saved queries `user` sees, by name: every global one, and their personal ones. */
+/** Answers the saved queries `user` sees, by name: every public one, and their private ones. */
 export async function listSavedQueries(user: SessionUser): Promise<SavedQuery[]> {
   const rows = await db.query.savedQueries.findMany({
-    where: { OR: [{ scope: "global" }, { ownerId: user.id }] },
+    where: { OR: [{ scope: "public" }, { ownerId: user.id }] },
     orderBy: { name: "asc" },
     with: withOwnerAndConnection,
   });
@@ -145,7 +145,7 @@ export async function listSavedQueries(user: SessionUser): Promise<SavedQuery[]>
 
 /**
  * Answers the saved queries among `ids` that `user` sees, by id. Those they don't, or that
- * don't exist, are left out, as a dashboard needs when it shows someone else's personal query.
+ * don't exist, are left out, as a dashboard needs when it shows someone else's private query.
  */
 export async function findVisibleSavedQueries(
   ids: readonly string[],
@@ -165,7 +165,7 @@ export async function findVisibleSavedQueries(
 /**
  * Answers one saved query `user` sees.
  *
- * @throws {HttpError} a 404 when there's no such query, or it's someone else's personal one.
+ * @throws {HttpError} a 404 when there's no such query, or it's someone else's private one.
  */
 export async function getSavedQuery(id: string, user: SessionUser): Promise<SavedQuery> {
   return answer(id, user);
@@ -176,7 +176,7 @@ export async function getSavedQuery(id: string, user: SessionUser): Promise<Save
  * every connection at once, and answers a page of its rows as {@link runQuery} does, so a query
  * can be checked as it's saved, before it's on a dashboard.
  *
- * @throws {HttpError} a 404 when there's no such query, or it's someone else's personal one, a
+ * @throws {HttpError} a 404 when there's no such query, or it's someone else's private one, a
  *   400 when its connection is gone or hidden from `user`, and as {@link runQuery} and
  *   {@link runFdwQuery} do.
  */
@@ -248,7 +248,7 @@ export async function updateSavedQuery(
     throw new HttpError(403, "Only its owner, or an editor or admin, can change this query");
   }
   if (changes.scope !== undefined && changes.scope !== row.scope) {
-    // Making it personal would hide it in someone else's list, and only they could undo that.
+    // Making it private would hide it in someone else's list, and only they could undo that.
     if (row.ownerId !== user.id) {
       throw new HttpError(403, "Only the user who saved this query can change who sees it");
     }

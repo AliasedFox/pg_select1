@@ -303,14 +303,14 @@ function QueryItem({
   );
 }
 
-// A query on the dashboard that the signed-in user doesn't see: someone else's personal one.
+// A query on the dashboard that the signed-in user doesn't see: someone else's private one.
 function HiddenItem({ controls }: { controls?: ItemControls }) {
   return (
     <section
       aria-label="A query you can't see"
       className="group/item flex items-center justify-between gap-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground sm:col-span-3"
     >
-      Someone's personal query, which only they see.
+      Someone's private query, which only they see.
       {controls && <ItemButtons name="this query" controls={controls} />}
     </section>
   );

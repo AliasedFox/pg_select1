@@ -34,7 +34,7 @@ export function ScopeBadge({ scope }: { scope: QueryScope }) {
   return (
     <Badge variant="outline">
       <span
-        className={`size-1.5 rounded-full ${scope === "global" ? "bg-highlight" : "bg-muted-foreground"}`}
+        className={`size-1.5 rounded-full ${scope === "public" ? "bg-highlight" : "bg-muted-foreground"}`}
         aria-hidden
       />
       {scope}
@@ -49,7 +49,7 @@ interface Fields {
 }
 
 // A saved query's name, description and who sees it. `canShare` is false for a viewer, who
-// can make a global query personal but not the other way round; without `showScope`, as for
+// can make a public query private but not the other way round; without `showScope`, as for
 // someone else's query, who sees it isn't shown at all. One `inFolder` leaves it when who sees
 // it changes, which it says.
 function SavedQueryForm({
@@ -86,7 +86,7 @@ function SavedQueryForm({
     }
   }
 
-  const shared = fields.scope === "global";
+  const shared = fields.scope === "public";
   return (
     <form aria-label={label} className="grid gap-4" onSubmit={(event) => void submit(event)}>
       <div className="grid gap-2">
@@ -136,7 +136,7 @@ function SavedQueryForm({
             checked={shared}
             disabled={!canShare && !shared}
             onCheckedChange={(checked) => {
-              setFields({ ...fields, scope: checked ? "global" : "personal" });
+              setFields({ ...fields, scope: checked ? "public" : "private" });
             }}
           />
         </div>
@@ -184,7 +184,7 @@ export function SaveQueryDialog({
           </DialogDescription>
         </DialogHeader>
         <SavedQueryForm
-          initial={{ name: initialName, description: "", scope: "personal" }}
+          initial={{ name: initialName, description: "", scope: "private" }}
           canShare={user.role !== "viewer"}
           showScope
           label="Save query"
@@ -295,7 +295,7 @@ export function DeleteSavedQueryDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {query.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {query.scope === "global"
+            {query.scope === "public"
               ? "It's gone for everyone it's shared with. Its database isn't touched."
               : "Its SQL is gone. Its database isn't touched."}
           </AlertDialogDescription>

@@ -32,7 +32,7 @@ export const InFolders = meta.story({
       http.get("/api/dashboards", () =>
         HttpResponse.json({
           dashboards: dashboardSummaries.map((d) =>
-            d.scope === "global" ? { ...d, folderId: folders[3]?.id ?? null } : d,
+            d.scope === "public" ? { ...d, folderId: folders[3]?.id ?? null } : d,
           ),
         }),
       ),
@@ -51,7 +51,7 @@ export const ForAViewer = meta.story({
       http.get("/api/dashboards", () =>
         HttpResponse.json({
           dashboards: dashboardSummaries
-            .filter((d) => d.scope === "global")
+            .filter((d) => d.scope === "public")
             .map((d) => ({ ...d, canEdit: false })),
         }),
       ),

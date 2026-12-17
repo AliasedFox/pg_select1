@@ -40,10 +40,10 @@ const holds: Record<FolderKind, string> = { query: "queries", dashboard: "dashbo
 
 // What each scope means for a folder, to pick one by.
 const scopeChoices: { scope: QueryScope; title: string; description: string }[] = [
-  { scope: "personal", title: "Personal", description: "Only you see it and what's in it." },
+  { scope: "private", title: "Private", description: "Only you see it and what's in it." },
   {
-    scope: "global",
-    title: "Global",
+    scope: "public",
+    title: "Public",
     description: "Everyone signed in sees it, and editors and admins can change it.",
   },
 ];
@@ -96,7 +96,7 @@ function NameField({
 /**
  * Makes a folder of saved queries or of dashboards, as `kind` says, then hands it to `onCreated`
  * and closes. In `parent` it takes the parent's scope; at the top, who sees it has to be picked,
- * since it can't be changed afterwards, and a viewer can pick only personal.
+ * since it can't be changed afterwards, and a viewer can pick only private.
  */
 export function NewFolderDialog({
   user,
@@ -128,7 +128,7 @@ export function NewFolderDialog({
           <DialogTitle>{parent ? `New folder in ${parent.name}` : "New folder"}</DialogTitle>
           <DialogDescription>
             {parent
-              ? `For ${holds[kind]}, ${parent.scope === "global" ? "shared with everyone" : "yours alone"} like ${parent.name}.`
+              ? `For ${holds[kind]}, ${parent.scope === "public" ? "shared with everyone" : "yours alone"} like ${parent.name}.`
               : `For ${holds[kind]}. Who sees it can't be changed once it's made.`}
           </DialogDescription>
         </DialogHeader>
@@ -142,7 +142,7 @@ export function NewFolderDialog({
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm leading-none font-medium">Who sees it</legend>
               {scopeChoices.map((choice) => {
-                const disabled = choice.scope === "global" && !canShare;
+                const disabled = choice.scope === "public" && !canShare;
                 const inputId = `${id}-scope-${choice.scope}`;
                 return (
                   // The label stretches over the whole card, so a click anywhere on it picks it.
@@ -327,7 +327,7 @@ export function DeleteFolderDialog({
           <AlertDialogTitle>Delete {folder.name}?</AlertDialogTitle>
           <AlertDialogDescription>
             It's empty, so nothing else goes with it
-            {folder.scope === "global" ? ", but it's gone for everyone" : ""}.
+            {folder.scope === "public" ? ", but it's gone for everyone" : ""}.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <FormError message={error} />

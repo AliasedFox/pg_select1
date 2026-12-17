@@ -13,9 +13,9 @@ import {
 const savedQueryParams = z.object({ id: z.uuid({ message: "There's no such saved query" }) });
 
 /**
- * Saved queries, for anyone signed in: listing the ones they see (every global one and their
- * own personal ones), saving one, changing it and deleting it. Viewers save personal queries
- * only; editors and admins can also share them with everyone and change any global one.
+ * Saved queries, for anyone signed in: listing the ones they see (every public one and their
+ * own private ones), saving one, changing it and deleting it. Viewers save private queries
+ * only; editors and admins can also share them with everyone and change any public one.
  */
 export const endpoints: Endpoint[] = [
   {

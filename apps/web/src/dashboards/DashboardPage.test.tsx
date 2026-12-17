@@ -62,7 +62,7 @@ test("shows its title and description, and each query's rows, in order", async (
   expect(signups.getByText(daily!.description!)).toBeDefined();
   await screen.findByRole("table", { name: "Open orders's rows" });
   expect(ran.toSorted()).toEqual([daily!.sql, open!.sql].toSorted());
-  expect(screen.getByText("Someone's personal query, which only they see.")).toBeDefined();
+  expect(screen.getByText("Someone's private query, which only they see.")).toBeDefined();
   const nav = within(screen.getByRole("navigation", { name: "Main" }));
   expect(nav.getByRole("link", { name: "Dashboards" }).getAttribute("aria-current")).toBe("page");
 });

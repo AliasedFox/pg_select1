@@ -80,7 +80,7 @@ function DashboardForm({
     }
   }
 
-  const shared = fields.scope === "global";
+  const shared = fields.scope === "public";
   return (
     <form aria-label={label} className="grid gap-4" onSubmit={(event) => void submit(event)}>
       <div className="grid gap-2">
@@ -131,7 +131,7 @@ function DashboardForm({
             checked={shared}
             disabled={!canShare && !shared}
             onCheckedChange={(checked) => {
-              setFields({ ...fields, scope: checked ? "global" : "personal" });
+              setFields({ ...fields, scope: checked ? "public" : "private" });
             }}
           />
         </div>
@@ -169,7 +169,7 @@ export function NewDashboardDialog({
           </DialogDescription>
         </DialogHeader>
         <DashboardForm
-          initial={{ name: "", description: "", scope: "personal" }}
+          initial={{ name: "", description: "", scope: "private" }}
           canShare={user.role !== "viewer"}
           showScope
           label="New dashboard"
@@ -270,7 +270,7 @@ export function DeleteDashboardDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {dashboard.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {dashboard.scope === "global"
+            {dashboard.scope === "public"
               ? "It's gone for everyone it's shared with. Its saved queries stay."
               : "Its saved queries stay."}
           </AlertDialogDescription>

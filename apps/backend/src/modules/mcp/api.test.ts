@@ -254,7 +254,7 @@ describe("dashboard tools", () => {
         )
       ).structuredContent,
     );
-    expect(created).toMatchObject({ name: "Sales", scope: "personal", itemCount: 1 });
+    expect(created).toMatchObject({ name: "Sales", scope: "private", itemCount: 1 });
     expect(created.items.map((i) => i.kind)).toEqual(["title", "query"]);
 
     const listed = dashboardList.parse(
@@ -288,11 +288,11 @@ describe("dashboard tools", () => {
   test("see and change only what the caller could in the web app", async () => {
     const owner = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const personal = dashboard.parse(
+    const privateOne = dashboard.parse(
       (await callTool("create_dashboard", { name: "Mine" }, owner.cookie)).structuredContent,
     );
     const shared = dashboard.parse(
-      (await callTool("create_dashboard", { name: "Ours", scope: "global" }, owner.cookie))
+      (await callTool("create_dashboard", { name: "Ours", scope: "public" }, owner.cookie))
         .structuredContent,
     );
 
@@ -300,9 +300,9 @@ describe("dashboard tools", () => {
       (await callTool("list_dashboards", {}, viewer.cookie)).structuredContent,
     );
     expect(listed.dashboards.map((d) => d.id)).toContain(shared.id);
-    expect(listed.dashboards.map((d) => d.id)).not.toContain(personal.id);
+    expect(listed.dashboards.map((d) => d.id)).not.toContain(privateOne.id);
 
-    const hidden = await callTool("get_dashboard", { id: personal.id }, viewer.cookie);
+    const hidden = await callTool("get_dashboard", { id: privateOne.id }, viewer.cookie);
     expect(hidden.isError).toBe(true);
 
     const refused = await callTool("delete_dashboard", { id: shared.id }, viewer.cookie);
@@ -311,7 +311,7 @@ describe("dashboard tools", () => {
 
     const sharing = await callTool(
       "create_dashboard",
-      { name: "Everyone's", scope: "global" },
+      { name: "Everyone's", scope: "public" },
       viewer.cookie,
     );
     expect(sharing.isError).toBe(true);
@@ -328,9 +328,9 @@ describe("folder tools", () => {
 
   test("make, list, rename, move and delete a folder", async () => {
     const { cookie } = await signedInAs("editor");
-    const reports = await makeFolder({ name: "Reports", kind: "query", scope: "personal" }, cookie);
+    const reports = await makeFolder({ name: "Reports", kind: "query", scope: "private" }, cookie);
     const chat = await makeFolder(
-      { name: "Chat", kind: "query", scope: "personal", parentId: reports.id },
+      { name: "Chat", kind: "query", scope: "private", parentId: reports.id },
       cookie,
     );
     expect(chat).toMatchObject({ parentId: reports.id, canEdit: true });
@@ -360,12 +360,12 @@ describe("folder tools", () => {
   test("put saved queries and dashboards in folders, and answer the folder they're in", async () => {
     const { cookie } = await signedInAs("editor");
     const shop = await addConnection(true);
-    const reports = await makeFolder({ name: "Reports", kind: "query", scope: "personal" }, cookie);
+    const reports = await makeFolder({ name: "Reports", kind: "query", scope: "private" }, cookie);
     const chat = await makeFolder(
-      { name: "Chat", kind: "query", scope: "personal", parentId: reports.id },
+      { name: "Chat", kind: "query", scope: "private", parentId: reports.id },
       cookie,
     );
-    const boards = await makeFolder({ name: "Boards", kind: "dashboard", scope: "global" }, cookie);
+    const boards = await makeFolder({ name: "Boards", kind: "dashboard", scope: "public" }, cookie);
 
     const query = located
       .extend({ id: z.string() })
@@ -407,7 +407,7 @@ describe("folder tools", () => {
         (
           await callTool(
             "create_dashboard",
-            { name: "Sales", scope: "global", folderId: boards.id },
+            { name: "Sales", scope: "public", folderId: boards.id },
             cookie,
           )
         ).structuredContent,
@@ -428,15 +428,15 @@ describe("folder tools", () => {
     const viewer = await signedInAs("viewer");
     const shop = await addConnection(true);
     const shared = await makeFolder(
-      { name: "Shared", kind: "query", scope: "global" },
+      { name: "Shared", kind: "query", scope: "public" },
       editor.cookie,
     );
     const theirs = await makeFolder(
-      { name: "Theirs", kind: "query", scope: "personal" },
+      { name: "Theirs", kind: "query", scope: "private" },
       editor.cookie,
     );
     const boards = await makeFolder(
-      { name: "Boards", kind: "dashboard", scope: "personal" },
+      { name: "Boards", kind: "dashboard", scope: "private" },
       viewer.cookie,
     );
 
@@ -447,14 +447,14 @@ describe("folder tools", () => {
         viewer.cookie,
       );
     }
-    // A saved query made here is personal, so it can't go in a global folder.
-    expect((await save(shared.id)).content[0]?.text).toContain("goes in a personal folder");
+    // A saved query made here is private, so it can't go in a public folder.
+    expect((await save(shared.id)).content[0]?.text).toContain("goes in a private folder");
     expect((await save(theirs.id)).content[0]?.text).toContain("There's no such folder");
     expect((await save(boards.id)).content[0]?.text).toContain("is for dashboards");
 
     const sharing = await callTool(
       "create_folder",
-      { name: "Everyone's", kind: "query", scope: "global" },
+      { name: "Everyone's", kind: "query", scope: "public" },
       viewer.cookie,
     );
     expect(sharing.isError).toBe(true);
@@ -463,7 +463,7 @@ describe("folder tools", () => {
 });
 
 describe("saved query tools", () => {
-  test("save, list, get and change a query, personal only", async () => {
+  test("save, list, get and change a query, private only", async () => {
     const { cookie } = await signedInAs("editor");
     const shop = await addConnection(true);
 
@@ -483,7 +483,7 @@ describe("saved query tools", () => {
     );
     expect(created).toMatchObject({
       name: "Orders by day",
-      scope: "personal",
+      scope: "private",
       fdw: false,
       connection: shop,
       display: { type: "chart", kind: "line" },
@@ -513,7 +513,7 @@ describe("saved query tools", () => {
       fdw: true,
       connection: null,
       description: "Across shops",
-      scope: "personal",
+      scope: "private",
     });
   });
 
@@ -525,18 +525,18 @@ describe("saved query tools", () => {
       (
         await callTool(
           "create_saved_query",
-          { name: "Shared?", sql: "select 1", connectionId: shop.id, scope: "global" },
+          { name: "Shared?", sql: "select 1", connectionId: shop.id, scope: "public" },
           cookie,
         )
       ).structuredContent,
     );
-    expect(created.scope).toBe("personal");
+    expect(created.scope).toBe("private");
 
     const changed = savedQuery.parse(
-      (await callTool("update_saved_query", { id: created.id, scope: "global" }, cookie))
+      (await callTool("update_saved_query", { id: created.id, scope: "public" }, cookie))
         .structuredContent,
     );
-    expect(changed.scope).toBe("personal");
+    expect(changed.scope).toBe("private");
   });
 
   test("checks where a query runs as the web app does", async () => {
@@ -872,7 +872,7 @@ describe("run_saved_query", () => {
         name: "On a hidden one",
         sql: "select 1",
         connectionId: hidden.id,
-        scope: "global",
+        scope: "public",
       }),
       headers: { cookie: admin.cookie },
     });

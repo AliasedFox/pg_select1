@@ -58,16 +58,21 @@ test("lists folders before queries, and opens one to show what's in it", async (
   renderApp("/queries");
 
   const toggle = await screen.findByRole("button", { name: /^Finance/ });
-  const global = screen.getByRole("region", { name: "Global" });
-  expect(rowsOf(global)).toEqual(["Finance/", "Daily signups"]);
+  const publicRegion = screen.getByRole("region", { name: "Public" });
+  expect(rowsOf(publicRegion)).toEqual(["Finance/", "Daily signups"]);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.textContent).toContain("2");
 
   await user.click(toggle);
 
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Unpaid invoices", "Daily signups"]);
-  expect(rowsOf(screen.getByRole("region", { name: "Personal" }))).toEqual([
+  expect(rowsOf(publicRegion)).toEqual([
+    "Finance/",
+    "Month end/",
+    "Unpaid invoices",
+    "Daily signups",
+  ]);
+  expect(rowsOf(screen.getByRole("region", { name: "Private" }))).toEqual([
     "Scratch/",
     "Open orders",
   ]);
@@ -92,13 +97,18 @@ test("expands and collapses every folder at once", async () => {
   renderApp("/queries");
 
   await screen.findByRole("button", { name: /^Finance/ });
-  const global = screen.getByRole("region", { name: "Global" });
+  const publicRegion = screen.getByRole("region", { name: "Public" });
   const collapse = screen.getByRole("button", { name: "Collapse all folders" });
   expect(collapse.hasAttribute("disabled")).toBe(true);
 
   await user.click(screen.getByRole("button", { name: "Expand all folders" }));
 
-  expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Unpaid invoices", "Daily signups"]);
+  expect(rowsOf(publicRegion)).toEqual([
+    "Finance/",
+    "Month end/",
+    "Unpaid invoices",
+    "Daily signups",
+  ]);
   expect(screen.getByRole("button", { name: /^Month end/ }).getAttribute("aria-expanded")).toBe(
     "true",
   );
@@ -111,7 +121,7 @@ test("expands and collapses every folder at once", async () => {
 
   await user.click(collapse);
 
-  expect(rowsOf(global)).toEqual(["Finance/", "Daily signups"]);
+  expect(rowsOf(publicRegion)).toEqual(["Finance/", "Daily signups"]);
   expect(collapse.hasAttribute("disabled")).toBe(true);
 });
 
@@ -131,15 +141,15 @@ test("makes a folder, choosing who sees it for good", async () => {
   await user.type(form.getByLabelText("Name"), "Ops");
   const make = form.getByRole("button", { name: "Make folder" });
   expect(make.hasAttribute("disabled")).toBe(true);
-  await user.click(form.getByRole("radio", { name: /Global/ }));
+  await user.click(form.getByRole("radio", { name: /Public/ }));
   await user.click(make);
 
   const created = await screen.findByRole("button", { name: /^Ops/ });
-  expect(screen.getByRole("region", { name: "Global" }).contains(created)).toBe(true);
-  expect(sent).toEqual({ name: "Ops", kind: "query", scope: "global", parentId: null });
+  expect(screen.getByRole("region", { name: "Public" }).contains(created)).toBe(true);
+  expect(sent).toEqual({ name: "Ops", kind: "query", scope: "public", parentId: null });
 });
 
-test("a viewer makes only personal folders", async () => {
+test("a viewer makes only private folders", async () => {
   server.use(http.get("/api/me", () => HttpResponse.json(viewer)));
   const user = userEvent.setup();
   renderApp("/queries");
@@ -147,7 +157,7 @@ test("a viewer makes only personal folders", async () => {
   await user.click(await screen.findByRole("button", { name: "New folder" }));
   const form = within(await screen.findByRole("form", { name: "New folder" }));
 
-  expect(form.getByRole("radio", { name: /Global/ }).hasAttribute("disabled")).toBe(true);
+  expect(form.getByRole("radio", { name: /Public/ }).hasAttribute("disabled")).toBe(true);
   expect(form.getByText("Only editors and admins can make folders for everyone.")).toBeDefined();
 });
 
@@ -174,7 +184,7 @@ test("makes a folder inside another, seen by whoever sees that one", async () =>
 
   // Finance opens to show it.
   expect(await screen.findByRole("button", { name: /^Audits/ })).toBeDefined();
-  expect(sent).toEqual({ name: "Audits", kind: "query", scope: "global", parentId: finance.id });
+  expect(sent).toEqual({ name: "Audits", kind: "query", scope: "public", parentId: finance.id });
 });
 
 test("renames a folder", async () => {
@@ -215,13 +225,13 @@ test("moves a query into a folder of its scope, which opens to show it", async (
   await user.click(await screen.findByRole("menuitem", { name: "Move to folder…" }));
   const form = within(await screen.findByRole("form", { name: "Move Open orders" }));
   await user.click(form.getByRole("combobox", { name: "Folder" }));
-  // Only the personal folders, since it's personal.
+  // Only the private folders, since it's private.
   expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Top level", "Scratch"]);
   await user.click(screen.getByRole("option", { name: "Scratch" }));
   await user.click(form.getByRole("button", { name: "Move" }));
 
   await waitFor(() => {
-    expect(rowsOf(screen.getByRole("region", { name: "Personal" }))).toEqual([
+    expect(rowsOf(screen.getByRole("region", { name: "Private" }))).toEqual([
       "Scratch/",
       "Open orders",
     ]);
@@ -261,7 +271,7 @@ test("moves a folder, but not into itself or a folder inside it", async () => {
   await user.click(form.getByRole("button", { name: "Move" }));
 
   await waitFor(() => {
-    expect(rowsOf(screen.getByRole("region", { name: "Global" }))).toEqual([
+    expect(rowsOf(screen.getByRole("region", { name: "Public" }))).toEqual([
       "Finance/",
       "Month end/",
       "Daily signups",
@@ -302,13 +312,13 @@ test("drags a query into a folder of its scope, which opens to show it", async (
   renderApp("/queries");
   const query = await screen.findByRole("link", { name: "Open orders" });
 
-  // Not into a global folder, since it's personal, nor to the top it's already at.
+  // Not into a public folder, since it's private, nor to the top it's already at.
   expect(drag(query, screen.getByRole("button", { name: /^Finance/ }))).toBe(false);
-  expect(drag(query, headerOf(screen.getByRole("region", { name: "Personal" })))).toBe(false);
+  expect(drag(query, headerOf(screen.getByRole("region", { name: "Private" })))).toBe(false);
   expect(drag(query, screen.getByRole("button", { name: /^Scratch/ }))).toBe(true);
 
   await waitFor(() => {
-    expect(rowsOf(screen.getByRole("region", { name: "Personal" }))).toEqual([
+    expect(rowsOf(screen.getByRole("region", { name: "Private" }))).toEqual([
       "Scratch/",
       "Open orders",
     ]);
@@ -333,7 +343,7 @@ test("drags a query onto another, into the folder that one's in", async () => {
   const user = userEvent.setup();
   renderApp("/queries");
   await user.click(await screen.findByRole("button", { name: /^Finance/ }));
-  const global = screen.getByRole("region", { name: "Global" });
+  const publicRegion = screen.getByRole("region", { name: "Public" });
 
   // Unpaid invoices is in Finance, so it goes to the top beside Daily signups.
   expect(
@@ -343,7 +353,12 @@ test("drags a query onto another, into the folder that one's in", async () => {
     ),
   ).toBe(true);
   await waitFor(() => {
-    expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Daily signups", "Unpaid invoices"]);
+    expect(rowsOf(publicRegion)).toEqual([
+      "Finance/",
+      "Month end/",
+      "Daily signups",
+      "Unpaid invoices",
+    ]);
   });
 
   // Daily signups is at the top already, so beside Unpaid invoices or on the header it can't go.
@@ -353,7 +368,9 @@ test("drags a query onto another, into the folder that one's in", async () => {
       screen.getByRole("link", { name: "Unpaid invoices" }),
     ),
   ).toBe(false);
-  expect(drag(screen.getByRole("link", { name: "Daily signups" }), headerOf(global))).toBe(false);
+  expect(drag(screen.getByRole("link", { name: "Daily signups" }), headerOf(publicRegion))).toBe(
+    false,
+  );
   expect(
     drag(
       screen.getByRole("link", { name: "Daily signups" }),
@@ -362,7 +379,12 @@ test("drags a query onto another, into the folder that one's in", async () => {
   ).toBe(true);
 
   await waitFor(() => {
-    expect(rowsOf(global)).toEqual(["Finance/", "Month end/", "Daily signups", "Unpaid invoices"]);
+    expect(rowsOf(publicRegion)).toEqual([
+      "Finance/",
+      "Month end/",
+      "Daily signups",
+      "Unpaid invoices",
+    ]);
   });
   expect(screen.getByRole("button", { name: /^Month end/ }).getAttribute("aria-expanded")).toBe(
     "true",
@@ -386,10 +408,10 @@ test("drags a folder, but not into itself or a folder inside it", async () => {
 
   expect(drag(financeToggle, monthEndToggle)).toBe(false);
   expect(drag(financeToggle, financeToggle)).toBe(false);
-  expect(drag(monthEndToggle, headerOf(screen.getByRole("region", { name: "Global" })))).toBe(true);
+  expect(drag(monthEndToggle, headerOf(screen.getByRole("region", { name: "Public" })))).toBe(true);
 
   await waitFor(() => {
-    expect(rowsOf(screen.getByRole("region", { name: "Global" }))).toEqual([
+    expect(rowsOf(screen.getByRole("region", { name: "Public" }))).toEqual([
       "Finance/",
       "Month end/",
       "Daily signups",
@@ -444,7 +466,7 @@ test("drags dashboards into folders of dashboards", async () => {
         id: params.id,
         name: "Shop overview",
         description: null,
-        scope: "global",
+        scope: "public",
         itemCount: 0,
         refreshMinutes: null,
         folderId: teams.id,
@@ -466,7 +488,7 @@ test("drags dashboards into folders of dashboards", async () => {
   ).toBe(true);
 
   await waitFor(() => {
-    expect(rowsOf(screen.getByRole("region", { name: "Global" }))).toEqual([
+    expect(rowsOf(screen.getByRole("region", { name: "Public" }))).toEqual([
       "Teams/",
       "Shop overview",
     ]);
@@ -554,7 +576,7 @@ test("files dashboards in folders of dashboards", async () => {
         id: params.id,
         name: "Shop overview",
         description: null,
-        scope: "global",
+        scope: "public",
         itemCount: 0,
         refreshMinutes: null,
         folderId: teams.id,
@@ -580,7 +602,7 @@ test("files dashboards in folders of dashboards", async () => {
   await user.click(form.getByRole("button", { name: "Move" }));
 
   await waitFor(() => {
-    expect(rowsOf(screen.getByRole("region", { name: "Global" }))).toEqual([
+    expect(rowsOf(screen.getByRole("region", { name: "Public" }))).toEqual([
       "Teams/",
       "Shop overview",
     ]);
@@ -592,7 +614,7 @@ test("offers no move where there's nowhere to go", async () => {
   const user = userEvent.setup();
   renderApp("/dashboards");
 
-  // There's no folder of personal dashboards.
+  // There's no folder of private dashboards.
   await user.click(await screen.findByRole("button", { name: "Actions for Weekly review" }));
 
   expect(await screen.findByRole("menuitem", { name: "Edit details" })).toBeDefined();

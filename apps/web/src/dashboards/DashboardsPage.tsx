@@ -48,7 +48,7 @@ type Open =
   | { kind: "folder"; action: FolderAction };
 
 // One scope's folders and dashboards, as a table, each folder's dashboards under it while it's
-// open. Its columns are fixed widths, so the personal and global tables line up one above the
+// open. Its columns are fixed widths, so the private and public tables line up one above the
 // other. Its rows are dragged into folders, and to the top on its header.
 function DashboardsTable({
   scope,
@@ -202,11 +202,11 @@ function DashboardsTable({
 }
 
 /**
- * Lists the dashboards the signed-in user sees, by title: their own personal ones first, then
- * everyone's global ones, in folders of their scope or at the top. A new one is made here and
+ * Lists the dashboards the signed-in user sees, by title: their own private ones first, then
+ * everyone's public ones, in folders of their scope or at the top. A new one is made here and
  * opens on its own page, where its queries are added; its title, description, who sees it and
  * its folder are changed here too, and it can be deleted, by those who can change it. Folders
- * are made here, personal or global for good, and renamed, moved and, once empty, deleted.
+ * are made here, private or public for good, and renamed, moved and, once empty, deleted.
  * Dashboards and folders are moved with a dialog, or dragged into a folder or onto a table's
  * header for the top.
  */
@@ -236,8 +236,8 @@ export function DashboardsPage({ user }: { user: Me }) {
       filing.open,
       filing.opened,
     );
-  const personal = entries("personal");
-  const global = entries("global");
+  const privateEntries = entries("private");
+  const publicEntries = entries("public");
   const ready = dashboards !== undefined && folders !== undefined;
   const failed =
     loaded.kind === "failed" ? loaded : filing.loaded.kind === "failed" ? filing.loaded : null;
@@ -321,18 +321,18 @@ export function DashboardsPage({ user }: { user: Me }) {
       {ready && (dashboards.length > 0 || folders.length > 0) && (
         <>
           <ScopeSection
-            scope="personal"
-            count={personal.length}
+            scope="private"
+            count={privateEntries.length}
             empty="None yet. Dashboards you make are yours alone until you share them."
           >
-            {table("personal", personal)}
+            {table("private", privateEntries)}
           </ScopeSection>
           <ScopeSection
-            scope="global"
-            count={global.length}
+            scope="public"
+            count={publicEntries.length}
             empty="None yet. Dashboards shared with everyone show here."
           >
-            {table("global", global)}
+            {table("public", publicEntries)}
           </ScopeSection>
         </>
       )}

@@ -34,7 +34,7 @@ const themes = ["system", "light", "dark"] as const;
 const sslModes = ["disable", "require", "verify-full"] as const;
 
 /** Who sees a saved query or a dashboard: only the user who saved it, or everyone signed in. */
-const queryScopes = ["personal", "global"] as const;
+const queryScopes = ["private", "public"] as const;
 
 /**
  * How a saved query's result is shown, in the explorer and on dashboards: as a table of its
@@ -190,8 +190,8 @@ export const connections = snakeCase.table(
 /**
  * A folder of saved queries or of dashboards, as `kind` says, in another folder of the same kind
  * and scope (`parentId`), or at the top. Who sees it and who can change it go as for what it
- * holds, and its scope is set as it's made, never changed: a personal folder holds only its
- * owner's personal queries or dashboards, and a global one only global ones. Only an empty one
+ * holds, and its scope is set as it's made, never changed: a private folder holds only its
+ * owner's private queries or dashboards, and a public one only public ones. Only an empty one
  * is deleted, so deleting a folder never takes what's in it; were one deleted all the same, what
  * was in it would go to the top.
  */
@@ -218,8 +218,8 @@ export const folders = snakeCase.table(
 );
 
 /**
- * A query someone saved to run again. A personal one goes with its owner; a global one stays
- * when its owner is deleted, with no owner (`src/modules/user/service.ts` deletes the personal
+ * A query someone saved to run again. A private one goes with its owner; a public one stays
+ * when its owner is deleted, with no owner (`src/modules/user/service.ts` deletes the private
  * ones first). It runs on its connection, or on every connection at once when `fdw` is set,
  * which takes none (`docs/queries.md`); deleting its connection leaves it with none, to run on
  * another. Its result is shown as `display` says, and `chartKind` is set only for a chart. It's
@@ -232,7 +232,7 @@ export const savedQueries = snakeCase.table(
     name: text().notNull(),
     description: text(),
     sql: text().notNull(),
-    scope: text({ enum: queryScopes }).notNull().default("personal"),
+    scope: text({ enum: queryScopes }).notNull().default("private"),
     fdw: boolean().notNull().default(false),
     connectionId: uuid(),
     display: text({ enum: queryDisplays }).notNull().default("table"),
@@ -268,7 +268,7 @@ export const dashboards = snakeCase.table(
     id: id(),
     name: text().notNull(),
     description: text(),
-    scope: text({ enum: queryScopes }).notNull().default("personal"),
+    scope: text({ enum: queryScopes }).notNull().default("private"),
     refreshMinutes: integer(),
     folderId: uuid(),
     ownerId: uuid(),

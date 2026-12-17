@@ -525,10 +525,10 @@ export const queryResult = tableRows.extend({ durationMs: z.number() });
 export type QueryResult = z.infer<typeof queryResult>;
 
 /**
- * Who sees a saved query or a dashboard: only the user who saved it (`personal`), or everyone signed in
- * (`global`). Only editors and admins share queries with everyone.
+ * Who sees a saved query or a dashboard: only the user who saved it (`private`), or everyone signed in
+ * (`public`). Only editors and admins share queries with everyone.
  */
-export const queryScope = z.enum(["personal", "global"]);
+export const queryScope = z.enum(["private", "public"]);
 
 /** One of the {@link queryScope}s. */
 export type QueryScope = z.infer<typeof queryScope>;
@@ -542,8 +542,8 @@ export type FolderKind = z.infer<typeof folderKind>;
 /**
  * A folder of saved queries or of dashboards, as `GET /api/folders` answers it: what it holds,
  * who sees it, as for what's in it, and the folder it's in, `null` at the top. Its scope is set
- * as it's made and never changes: a personal folder holds its owner's personal queries or
- * dashboards, a global one global ones. `owner` is who made it, `null` once they've been
+ * as it's made and never changes: a private folder holds its owner's private queries or
+ * dashboards, a public one public ones. `owner` is who made it, `null` once they've been
  * deleted, and `canEdit` whether the caller can rename, move or delete it and put things in it.
  */
 export const folder = z.object({
@@ -698,7 +698,7 @@ export const savedQueryFields = z.object({
   name: savedQueryName,
   description: savedQueryDescription,
   sql: querySql,
-  scope: queryScope.default("personal"),
+  scope: queryScope.default("private"),
   fdw: z.boolean().default(false),
   connectionId: savedQueryConnectionId.optional(),
   display: queryDisplay.default({ type: "table" }),
@@ -706,8 +706,8 @@ export const savedQueryFields = z.object({
 
 /**
  * The body of `POST /api/saved-queries`: a query to save, on `connectionId`, or on every
- * connection at once when `fdw` is set, with no `connectionId`. It's personal unless `scope`
- * says global, shown as a table unless `display` says otherwise, and at the top unless
+ * connection at once when `fdw` is set, with no `connectionId`. It's private unless `scope`
+ * says public, shown as a table unless `display` says otherwise, and at the top unless
  * `folderId` is a folder of queries of its scope.
  */
 export const createSavedQueryRequest = checkSavedQueryPlace(
@@ -748,7 +748,7 @@ export type UpdateSavedQueryRequest = z.input<typeof updateSavedQueryRequest>;
 /**
  * What's on a dashboard, one under another: a saved query, shown as the query's `display` says,
  * or a title over the queries after it. A query's `savedQuery` is `null` when the caller doesn't
- * see it, as with someone else's personal query on a global dashboard; `savedQueryId` is there
+ * see it, as with someone else's private query on a public dashboard; `savedQueryId` is there
  * all the same, so the dashboard can be changed without losing it.
  */
 export const dashboardItem = z.discriminatedUnion("kind", [
@@ -834,7 +834,7 @@ const dashboardRefresh = z
   .nullable();
 
 /**
- * The body of `POST /api/dashboards`: a dashboard to make, personal unless `scope` says global,
+ * The body of `POST /api/dashboards`: a dashboard to make, private unless `scope` says public,
  * with the saved queries and titles on it, if any yet, first one first, each query once. It runs
  * its queries again only when asked unless `refreshMinutes` says how often, and it's at the top
  * unless `folderId` is a folder of dashboards of its scope.
@@ -842,7 +842,7 @@ const dashboardRefresh = z
 export const createDashboardRequest = z.object({
   name: dashboardName,
   description: savedQueryDescription,
-  scope: queryScope.default("personal"),
+  scope: queryScope.default("private"),
   refreshMinutes: dashboardRefresh.default(null),
   items: dashboardItems.default([]),
   folderId: folderId.default(null),

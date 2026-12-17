@@ -16,16 +16,18 @@ function sqlOf(editor: HTMLElement): string {
   return EditorView.findFromDOM(editor)?.state.doc.toString() ?? "";
 }
 
-test("lists personal saved queries, then global ones", async () => {
+test("lists private saved queries, then public ones", async () => {
   renderApp("/queries");
 
   const dailyRow = (await screen.findByRole("link", { name: "Daily signups" })).closest("tr");
   const unpaidRow = screen.getByRole("link", { name: "Unpaid invoices" }).closest("tr");
-  const personal = screen.getByRole("region", { name: "Personal" });
-  const global = screen.getByRole("region", { name: "Global" });
-  expect(personal.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(personal).getByRole("link", { name: "Open orders" })).toBeDefined();
-  expect(global.contains(dailyRow)).toBe(true);
+  const privateRegion = screen.getByRole("region", { name: "Private" });
+  const publicRegion = screen.getByRole("region", { name: "Public" });
+  expect(
+    privateRegion.compareDocumentPosition(publicRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(privateRegion).getByRole("link", { name: "Open orders" })).toBeDefined();
+  expect(publicRegion.contains(dailyRow)).toBe(true);
   expect(within(dailyRow!).getByText("shop")).toBeDefined();
   expect(within(dailyRow!).getByText("New customers per day, oldest first")).toBeDefined();
   // Its database was deleted.
@@ -83,21 +85,21 @@ test("says so when there are none", async () => {
   expect(await screen.findByText(/No saved queries yet/)).toBeDefined();
 });
 
-test("says so when there are no personal ones", async () => {
+test("says so when there are no private ones", async () => {
   server.use(
     http.get("/api/saved-queries", () =>
-      HttpResponse.json({ savedQueries: savedQueries.filter((q) => q.scope === "global") }),
+      HttpResponse.json({ savedQueries: savedQueries.filter((q) => q.scope === "public") }),
     ),
     http.get("/api/folders", () =>
-      HttpResponse.json({ folders: folders.filter((f) => f.scope === "global") }),
+      HttpResponse.json({ folders: folders.filter((f) => f.scope === "public") }),
     ),
   );
   renderApp("/queries");
 
-  const personal = await screen.findByRole("region", { name: "Personal" });
-  expect(within(personal).getByText(/None yet/)).toBeDefined();
+  const privateRegion = await screen.findByRole("region", { name: "Private" });
+  expect(within(privateRegion).getByText(/None yet/)).toBeDefined();
   expect(
-    within(screen.getByRole("region", { name: "Global" })).getByRole("link", {
+    within(screen.getByRole("region", { name: "Public" })).getByRole("link", {
       name: "Daily signups",
     }),
   ).toBeDefined();
@@ -124,7 +126,7 @@ test("changes a query's name, description and scope", async () => {
   server.use(
     http.patch("/api/saved-queries/:id", async ({ request }) => {
       sent = updateSavedQueryRequest.parse(await request.json());
-      return HttpResponse.json({ ...open, name: "All open orders", scope: "global" });
+      return HttpResponse.json({ ...open, name: "All open orders", scope: "public" });
     }),
   );
   const user = userEvent.setup();
@@ -139,8 +141,8 @@ test("changes a query's name, description and scope", async () => {
   await user.click(form.getByRole("button", { name: "Save" }));
 
   const link = await screen.findByRole("link", { name: "All open orders" });
-  expect(screen.getByRole("region", { name: "Global" }).contains(link)).toBe(true);
-  expect(sent).toEqual({ name: "All open orders", description: null, scope: "global" });
+  expect(screen.getByRole("region", { name: "Public" }).contains(link)).toBe(true);
+  expect(sent).toEqual({ name: "All open orders", description: null, scope: "public" });
 });
 
 test("only its owner sees who sees a query when editing it", async () => {

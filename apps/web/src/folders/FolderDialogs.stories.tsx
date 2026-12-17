@@ -36,7 +36,7 @@ export const Move = meta.story({
       name="Unpaid invoices"
       current={monthEnd!.id}
       destinations={destinationsOf(
-        folders.filter((f) => f.kind === "query" && f.scope === "global"),
+        folders.filter((f) => f.kind === "query" && f.scope === "public"),
       )}
       onOpenChange={fn()}
       onMove={fn()}

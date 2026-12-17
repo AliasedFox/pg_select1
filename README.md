@@ -135,7 +135,7 @@ what you see in the web app, and change only what you could change there:
 `list_folders`, `create_folder`, `update_folder` and `delete_folder`, to sort
 queries and dashboards into folders, which the tools that list, make and
 change them name; and `list_saved_queries`, `get_saved_query`,
-`create_saved_query` and `update_saved_query`, which save queries as personal
+`create_saved_query` and `update_saved_query`, which save queries as private
 ones, for you to share from the web app, and `run_saved_query`, which runs
 one, read-only, to check it. There's no tool to run SQL that isn't saved.
 

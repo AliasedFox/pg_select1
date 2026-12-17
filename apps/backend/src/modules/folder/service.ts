@@ -31,14 +31,14 @@ const withOwner = { owner: { columns: { id: true, name: true } } } as const;
 // How each kind of folder names what it holds, in messages.
 const holds: Record<FolderKind, string> = { query: "queries", dashboard: "dashboards" };
 
-// As for what it holds: a personal folder is its owner's alone, a global one everyone's.
+// As for what it holds: a private folder is its owner's alone, a public one everyone's.
 function canSee(row: FolderRow, user: SessionUser): boolean {
-  return row.scope === "global" || row.ownerId === user.id;
+  return row.scope === "public" || row.ownerId === user.id;
 }
 
-// Its owner can change a folder; editors and admins can change any global one too.
+// Its owner can change a folder; editors and admins can change any public one too.
 function canEdit(row: FolderRow, user: SessionUser): boolean {
-  return row.ownerId === user.id || (row.scope === "global" && user.role !== "viewer");
+  return row.ownerId === user.id || (row.scope === "public" && user.role !== "viewer");
 }
 
 function toFolder(row: FolderRow, user: SessionUser): Folder {
@@ -57,7 +57,7 @@ function toFolder(row: FolderRow, user: SessionUser): Folder {
 
 async function findVisible(id: string, user: SessionUser): Promise<FolderRow> {
   const row = await db.query.folders.findFirst({ where: { id }, with: withOwner });
-  // Someone else's personal folder is as good as missing.
+  // Someone else's private folder is as good as missing.
   if (!row || !canSee(row, user)) throw new HttpError(404, "There's no such folder");
   return row;
 }
@@ -80,9 +80,9 @@ async function findTarget(
   if (folder.scope !== scope) {
     throw new HttpError(
       400,
-      scope === "global"
-        ? "Something shared with everyone goes in a global folder"
-        : "Something of your own goes in a personal folder",
+      scope === "public"
+        ? "Something shared with everyone goes in a public folder"
+        : "Something of your own goes in a private folder",
     );
   }
   if (!canEdit(folder, user)) {
@@ -113,10 +113,10 @@ export async function folderFor(
   return (await findTarget(requested, item.kind, item.scope, user)).id;
 }
 
-/** Answers the folders `user` sees, of both kinds, by name: every global one, and their own. */
+/** Answers the folders `user` sees, of both kinds, by name: every public one, and their own. */
 export async function listFolders(user: SessionUser): Promise<Folder[]> {
   const rows = await db.query.folders.findMany({
-    where: { OR: [{ scope: "global" }, { ownerId: user.id }] },
+    where: { OR: [{ scope: "public" }, { ownerId: user.id }] },
     orderBy: { name: "asc" },
     with: withOwner,
   });
@@ -126,14 +126,14 @@ export async function listFolders(user: SessionUser): Promise<Folder[]> {
 /**
  * Makes a folder for `user`, at the top or in another folder of the same kind and scope.
  *
- * @throws {HttpError} a 403 when a viewer makes a global one or `user` can't change its parent,
+ * @throws {HttpError} a 403 when a viewer makes a public one or `user` can't change its parent,
  *   a 404 when its parent isn't a folder they see, and a 400 when it's of another kind or scope.
  */
 export async function createFolder(
   input: z.output<typeof createFolderRequest>,
   user: SessionUser,
 ): Promise<Folder> {
-  if (input.scope === "global" && user.role === "viewer") {
+  if (input.scope === "public" && user.role === "viewer") {
     throw new HttpError(403, "Only editors and admins can make a folder for everyone");
   }
   if (input.parentId) await findTarget(input.parentId, input.kind, input.scope, user);
