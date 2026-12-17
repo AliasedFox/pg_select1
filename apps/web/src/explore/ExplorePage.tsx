@@ -23,6 +23,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
+import { InlineEdit } from "@/components/InlineEdit";
 import { Loading } from "@/components/Loading";
 import { ResultChart } from "@/components/ResultChart";
 import { ResultNumber } from "@/components/ResultNumber";
@@ -162,7 +163,8 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * opened from the address (`?query=<id>`), with its SQL in the editor, its database, or
  * Multi-database, picked and its result shown as it was saved, and run at once there. Changes to a saved query `user` can change, how it's shown
  * included, are saved over it where it runs; on another database, or any other query, they're
- * saved as a new one. Its history, each SQL, name, description and sharing it had, opens from
+ * saved as a new one. Its name and description are changed where they stand, by clicking
+ * them, and saved at once. Its history, each SQL, name, description and sharing it had, opens from
  * beside it, where an older value is restored, a restored SQL replacing the editor's. One `user`
  * can change can be deleted too, which closes it but keeps its SQL and result in the editor.
  *
@@ -226,6 +228,8 @@ export function ExplorePage({ user }: { user: Me }) {
   const [saveDialog, setSaveDialog] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [historyDialog, setHistoryDialog] = useState(false);
+  // Why the open saved query's name or description couldn't be saved, if it couldn't.
+  const [detailsError, setDetailsError] = useState<{ id: string; message: string } | null>(null);
   const saves = useRef(0);
   // The saved query just opened, to run once its database is picked.
   const runOnOpen = useRef<string | undefined>(undefined);
@@ -351,6 +355,29 @@ export function ExplorePage({ user }: { user: Me }) {
         setSaving({ kind: "failed", message: describeError(error) });
       },
     );
+  };
+  // Saves a new name or description for the open saved query, shown at once and put back if it
+  // fails. Only that field is sent, so the SQL being changed in the editor isn't saved with it.
+  const saveDetails = (changes: { name: string } | { description: string }) => {
+    if (!savedQuery) return;
+    const before = savedQuery;
+    setOpened(
+      "name" in changes
+        ? { ...savedQuery, name: changes.name }
+        : { ...savedQuery, description: changes.description || null },
+    );
+    setDetailsError(null);
+    // Unless another saved query has been opened since.
+    const keep = (next: SavedQuery) => {
+      setOpened((open) => (open?.id === next.id ? next : open));
+    };
+    updateSavedQuery(savedQuery.id, changes).then(keep, (error: unknown) => {
+      keep(before);
+      setDetailsError({
+        id: before.id,
+        message: `Couldn't save the query: ${describeError(error)}`,
+      });
+    });
   };
   const unsaved =
     !savedQuery ||
@@ -553,20 +580,60 @@ export function ExplorePage({ user }: { user: Me }) {
               </p>
             )}
             {savedQuery && (
-              <div className="flex animate-fade-in flex-wrap items-center gap-2">
-                <h2 className="text-sm font-medium">{savedQuery.name}</h2>
-                <ScopeBadge scope={savedQuery.scope} />
-                {!savedQuery.canEdit && (
-                  <span className="text-xs text-muted-foreground">
-                    Only its owner or an editor can change it; save it as yours instead.
-                  </span>
+              <div className="grid animate-fade-in gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="min-w-0 text-sm font-medium break-words">
+                    {savedQuery.canEdit ? (
+                      <InlineEdit
+                        value={savedQuery.name}
+                        label="Name"
+                        required
+                        maxLength={200}
+                        onSave={(name) => {
+                          saveDetails({ name });
+                        }}
+                      />
+                    ) : (
+                      savedQuery.name
+                    )}
+                  </h2>
+                  <ScopeBadge scope={savedQuery.scope} />
+                  {!savedQuery.canEdit && (
+                    <span className="text-xs text-muted-foreground">
+                      Only its owner or an editor can change it; save it as yours instead.
+                    </span>
+                  )}
+                  {savedQuery.canEdit && elsewhere && (
+                    <span className="animate-fade-in text-xs text-muted-foreground">
+                      It's saved to run on{" "}
+                      {savedQuery.fdw ? "every database" : (savedQuery.database?.name ?? "another")}
+                      ; save it as a new query to run it here.
+                    </span>
+                  )}
+                </div>
+                {savedQuery.canEdit ? (
+                  <div className="max-w-prose text-xs whitespace-pre-line text-muted-foreground">
+                    <InlineEdit
+                      value={savedQuery.description ?? ""}
+                      label="Description"
+                      placeholder="Add a description"
+                      maxLength={2000}
+                      onSave={(description) => {
+                        saveDetails({ description });
+                      }}
+                    />
+                  </div>
+                ) : (
+                  savedQuery.description && (
+                    <p className="max-w-prose text-xs whitespace-pre-line text-muted-foreground">
+                      {savedQuery.description}
+                    </p>
+                  )
                 )}
-                {savedQuery.canEdit && elsewhere && (
-                  <span className="animate-fade-in text-xs text-muted-foreground">
-                    It's saved to run on{" "}
-                    {savedQuery.fdw ? "every database" : (savedQuery.database?.name ?? "another")};
-                    save it as a new query to run it here.
-                  </span>
+                {detailsError?.id === savedQuery.id && (
+                  <p role="alert" className="animate-fade-in text-xs text-destructive">
+                    {detailsError.message}
+                  </p>
                 )}
               </div>
             )}
