@@ -846,6 +846,10 @@ test("a saved query its user can't change is saved as a new one only", async () 
   renderApp(`/explore?query=${daily.id}`);
 
   expect(await screen.findByText(/save it as yours instead/)).toBeDefined();
+  // Its name and description are only text, not something to click to change.
+  expect(screen.getByRole("heading", { name: "Daily signups" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Daily signups" })).toBeNull();
+  expect(screen.getByText(daily.description!)).toBeDefined();
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Delete the saved query" })).toBeNull();
   expect(screen.getByRole("button", { name: "Save as…" })).toBeDefined();
@@ -875,6 +879,90 @@ test("deletes the saved query open, and keeps its SQL", async () => {
   expect(screen.queryByRole("heading", { name: "Daily signups" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Delete the saved query" })).toBeNull();
   expect(sqlOf(screen.getByRole("textbox", { name: "SQL" }))).toBe(daily.sql);
+});
+
+// The changes the explorer sends for a saved query, in order.
+function recordSaves(): unknown[] {
+  const sent: unknown[] = [];
+  server.events.on("request:start", ({ request }) => {
+    if (request.method !== "PATCH") return;
+    void request
+      .clone()
+      .json()
+      .then((body: unknown) => sent.push(body));
+  });
+  return sent;
+}
+
+test("changes a saved query's name where it stands, keeping it on Enter and putting it back on Escape", async () => {
+  const daily = savedQueries[0]!;
+  const sent = recordSaves();
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${daily.id}`);
+
+  await user.click(await screen.findByRole("button", { name: "Daily signups" }));
+  const field = screen.getByRole("textbox", { name: "Name" });
+  expect(document.activeElement).toBe(field);
+  await user.clear(field);
+  await user.type(field, "Signups per day{Enter}");
+
+  expect(await screen.findByRole("heading", { name: "Signups per day" })).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "Signups per day" }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), " again{Escape}");
+
+  expect(screen.getByRole("heading", { name: "Signups per day" })).toBeDefined();
+  expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+  // Only the name, not the SQL, the database or how it's shown.
+  await waitFor(() => {
+    expect(sent).toEqual([{ name: "Signups per day" }]);
+  });
+});
+
+test("changes a saved query's description where it stands", async () => {
+  const orders = savedQueries[1]!;
+  const sent = recordSaves();
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${orders.id}`);
+
+  await user.click(await screen.findByRole("button", { name: "Add a description" }));
+  await user.type(screen.getByRole("textbox", { name: "Description" }), "What's left to ship");
+  await user.click(document.body);
+
+  expect(await screen.findByRole("button", { name: "What's left to ship" })).toBeDefined();
+  await waitFor(() => {
+    expect(sent).toEqual([{ description: "What's left to ship" }]);
+  });
+});
+
+test("doesn't save a saved query's name left blank", async () => {
+  const daily = savedQueries[0]!;
+  const sent = recordSaves();
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${daily.id}`);
+
+  await user.click(await screen.findByRole("button", { name: "Daily signups" }));
+  await user.clear(screen.getByRole("textbox", { name: "Name" }));
+  await user.keyboard("{Enter}");
+
+  expect(screen.getByRole("heading", { name: "Daily signups" })).toBeDefined();
+  expect(sent).toEqual([]);
+});
+
+test("puts a saved query's name back when it can't be saved, and says why", async () => {
+  const daily = savedQueries[0]!;
+  server.use(
+    http.patch("/api/saved-queries/:id", () =>
+      HttpResponse.json({ error: "The database is down" }, { status: 500 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${daily.id}`);
+
+  await user.click(await screen.findByRole("button", { name: "Daily signups" }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), " v2{Enter}");
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't save the query/);
+  expect(screen.getByRole("heading", { name: "Daily signups" })).toBeDefined();
 });
 
 test("there's no Clear beside a saved query, only one that couldn't be opened", async () => {

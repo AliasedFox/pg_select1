@@ -19,6 +19,7 @@ import {
 import { type MouseEvent, useEffect, useMemo, useState } from "react";
 
 import { IconButton } from "@/components/IconButton";
+import { InlineEdit } from "@/components/InlineEdit";
 import { Loading } from "@/components/Loading";
 import { ResultChart } from "@/components/ResultChart";
 import { ResultNumber } from "@/components/ResultNumber";
@@ -36,7 +37,6 @@ import { navigate } from "@/router";
 
 import { fetchDashboard, updateDashboard } from "./api";
 import { AddItemDialog, DeleteDashboardDialog, RemoveItemDialog } from "./DashboardDialogs";
-import { InlineEdit } from "./InlineEdit";
 import { RefreshDial } from "./RefreshDial";
 
 // The one dialog open at a time.
