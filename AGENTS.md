@@ -13,7 +13,8 @@ pg_select1 is an open-source explorer and alerting tool for PostgreSQL databases
 - **Alerts notify on change.** An alert notifies when it goes from ok to triggered and again when it resolves, not on every run. Channels are Slack and webhooks; there's no email.
 - **Self-hosted, nothing else required.** pg_select1 runs with only Postgres. postgres_fdw is optional: where pg_select1's server has it, fdw queries work, and where it doesn't (Render's managed Postgres, Heroku's Essential plans), everything else still does. Don't add a dependency on a third-party service, another extension or a separate process (Redis, a queue) unless asked.
 - **Named pg_select1.** The product, its database, packages (`@pg_select1/*`), image, executable and settings (`PG_SELECT1_*`) are `pg_select1`. Postgres reserves role and schema names that start with `pg_`, so the roles are `select1` and `select1_query`.
-- **Apache 2.0.** Only add dependencies under permissive licenses (MIT, BSD, ISC, Apache).
+- **Apache 2.0.** Only add dependencies under permissive licenses (MIT, BSD, ISC, Apache), and fonts under the SIL Open Font License. List what the app bundles under a license other than Apache in `NOTICE`.
+- **Nothing sent home, no cookie banner.** pg_select1 sends nothing to its makers or any third party (no telemetry, analytics, update checks or CDNs; Better Auth's telemetry is off), sets only the session cookie, and keeps only settings in localStorage, so it needs no consent banner under GDPR and ePrivacy. Keep it that way unless asked, and update `docs/privacy.md` when what pg_select1 keeps about people, or where it connects, changes.
 
 ## Stack
 

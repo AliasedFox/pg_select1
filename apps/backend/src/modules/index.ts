@@ -10,6 +10,7 @@ import { endpoints as mcp } from "./mcp/api";
 import { endpoints as query } from "./query/api";
 import { endpoints as settings } from "./settings/api";
 import { endpoints as user } from "./user/api";
+import { deleteExpiredSignInsJob } from "./user/housekeeping";
 
 /** Every module's endpoints, in the order they're mounted. */
 export const endpoints: Endpoint[] = [
@@ -25,4 +26,4 @@ export const endpoints: Endpoint[] = [
 ];
 
 /** Every module's background jobs, which the API process works. */
-export const jobs: Job[] = [refreshCatalogsJob];
+export const jobs: Job[] = [refreshCatalogsJob, deleteExpiredSignInsJob];

@@ -155,6 +155,14 @@ The cookie works until you sign out, reset your password or don't use
 pg_select1 for 7 days; then copy it again. It's as good as your password, so
 keep it out of files you commit.
 
+## Privacy and security
+
+pg_select1 sends nothing to its makers: no telemetry, analytics or update checks.
+It sets one cookie, the session's, so it needs no cookie banner.
+[docs/privacy.md](docs/privacy.md) lists what it keeps about the people who use
+it and where it connects, for whoever runs it to cover in their own GDPR records.
+Report security problems privately, as [SECURITY.md](SECURITY.md) says.
+
 ## Contributing
 
 Contributions, ideas, and bug reports are welcome — open an issue or a pull
@@ -162,4 +170,6 @@ request.
 
 ## License
 
-pg_select1 is open source under the [Apache License 2.0](LICENSE).
+pg_select1 is open source under the [Apache License 2.0](LICENSE), and comes
+with no warranty: you're responsible for how you run it and what you connect it
+to. [NOTICE](NOTICE) lists what it bundles under other licenses.
