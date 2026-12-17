@@ -5,6 +5,9 @@ import { createSetPasswordLink, inviteUser } from "../src/modules/user/service";
 
 const { port } = serve(createApp(), 0);
 
+/** Where the API under test is, for a request {@link request} wouldn't send, as from a script. */
+export const apiUrl = `http://localhost:${port}`;
+
 /**
  * Sends a request to the API under test, the whole app as it runs in production, over HTTP.
  * It comes from the web app's origin, as a browser's would, since Better Auth checks it.
@@ -15,7 +18,7 @@ export function request(path: string, init: RequestInit = {}): Promise<Response>
   if (init.body !== undefined && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
-  return fetch(`http://localhost:${port}${path}`, { ...init, headers });
+  return fetch(`${apiUrl}${path}`, { ...init, headers });
 }
 
 /** The token in a set-password link. */

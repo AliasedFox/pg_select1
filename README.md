@@ -108,6 +108,14 @@ On a server, set `PG_SELECT1_URL` to the address people open pg_select1 at,
 e.g. `https://pg_select1.example.com`: sign-in only works from that address,
 and links point there. The Docker image won't start without it; the executable
 falls back to `http://localhost:3100`, which only works on your own machine.
+Set `PG_SELECT1_SECRET_KEY` to a key of your own (`openssl rand -base64 32`): in
+production pg_select1 refuses the example one. Behind a reverse proxy that isn't
+on a loopback or private address, list it in `PG_SELECT1_TRUSTED_PROXIES`
+(addresses or CIDR ranges, separated by commas), so sign-in's rate limit counts
+each person rather than the proxy. If people reach pg_select1 directly, with no
+proxy, from a private network (a LAN, or a port Docker Desktop forwards), set it
+empty: by default, a private address is taken for a proxy, whose
+`X-Forwarded-For` is believed.
 
 Then open:
 
