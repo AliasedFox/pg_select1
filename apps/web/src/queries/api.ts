@@ -44,7 +44,7 @@ export async function deleteSavedQuery(id: string): Promise<void> {
  */
 export function explorePath(database: string | undefined, queryId: string | null): string {
   const params = new URLSearchParams(
-    database && database !== MULTI_DATABASE ? { connection: database } : {},
+    database && database !== MULTI_DATABASE ? { database: database } : {},
   );
   if (queryId) params.set("query", queryId);
   const search = params.toString();
@@ -55,27 +55,25 @@ export function explorePath(database: string | undefined, queryId: string | null
 
 /**
  * The explorer's address with a saved query open, on every database for a multi-database one,
- * else on its connection if it has one.
+ * else on its database if it has one.
  */
 export function explorePathOf(query: SavedQuery): string {
-  return explorePath(query.fdw ? MULTI_DATABASE : query.connection?.name, query.id);
+  return explorePath(query.fdw ? MULTI_DATABASE : query.database?.name, query.id);
 }
 
 /**
- * Where a saved query runs, as the explorer says where a run goes: a connection's id, or
- * {@link MULTI_DATABASE} for every database at once. `undefined` when its connection was
+ * Where a saved query runs, as the explorer says where a run goes: a database's id, or
+ * {@link MULTI_DATABASE} for every database at once. `undefined` when its database was
  * deleted or isn't one the signed-in user can explore.
  */
 export function placeOf(query: SavedQuery): string | undefined {
-  return query.fdw ? MULTI_DATABASE : query.connection?.id;
+  return query.fdw ? MULTI_DATABASE : query.database?.id;
 }
 
 /**
- * How the API takes where a query runs, from where the explorer runs it: a connection's id, or
+ * How the API takes where a query runs, from where the explorer runs it: a database's id, or
  * {@link MULTI_DATABASE} for every database at once.
  */
-export function placeFor(on: string): { fdw: boolean; connectionId: string | null } {
-  return on === MULTI_DATABASE
-    ? { fdw: true, connectionId: null }
-    : { fdw: false, connectionId: on };
+export function placeFor(on: string): { fdw: boolean; databaseId: string | null } {
+  return on === MULTI_DATABASE ? { fdw: true, databaseId: null } : { fdw: false, databaseId: on };
 }

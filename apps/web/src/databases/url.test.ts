@@ -10,7 +10,7 @@ test("reads every field from a connection URL, decoding the user and password", 
   ).toEqual({
     host: "db.example.com",
     port: "6543",
-    database: "shop_eu",
+    dbname: "shop_eu",
     username: "re@der",
     password: "p/ss w",
     sslMode: "require",
@@ -22,7 +22,7 @@ test("leaves out what a URL doesn't say", () => {
   expect(parseConnectionUrl("postgres://[::1]:5432/app?sslmode=prefer")).toEqual({
     host: "::1",
     port: "5432",
-    database: "app",
+    dbname: "app",
   });
 });
 
@@ -31,7 +31,7 @@ test("isn't fooled by anything but a postgres URL", () => {
   expect(parseConnectionUrl("mysql://db.example.com/shop")).toBeNull();
 });
 
-test("suggests a name a connection can have", () => {
+test("suggests a name a database can have", () => {
   expect(suggestName("Shop-EU")).toBe("shop_eu");
   expect(suggestName("2024 orders")).toBe("orders");
   expect(suggestName("pg_stats")).toBe("stats");

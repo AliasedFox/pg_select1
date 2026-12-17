@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  connection,
+  database,
   errorResponse,
-  explorableConnectionList,
+  explorableDatabaseList,
   functionDefinition,
   MAX_QUERY_ROWS,
   queryResult,
@@ -19,13 +19,14 @@ import { refreshCatalogs } from "./catalog";
 import { ROW_CAP } from "./service";
 
 // A database of its own in the test run's Postgres, as a target to explore, read by a role that
-// owns it, as a connection's role often does, so only the transaction keeps it read-only.
+// owns it, as the role pg_select1 connects as often does, so only the transaction keeps it
+// read-only.
 const url = new URL(process.env.DATABASE_URL ?? "");
 const password = `pw-${crypto.randomUUID()}`;
 const target = {
   host: url.hostname,
   port: Number(url.port),
-  database: "explore_target",
+  dbname: "explore_target",
   username: "explore_reader",
   password,
   sslMode: "disable",
@@ -37,7 +38,7 @@ await superuser.query(`CREATE ROLE explore_reader LOGIN PASSWORD '${password}'`)
 await superuser.query("CREATE DATABASE explore_target OWNER explore_reader");
 await superuser.end();
 
-const owner = new Client({ ...target, user: target.username });
+const owner = new Client({ ...target, database: target.dbname, user: target.username });
 await owner.connect();
 await owner.query(`
   CREATE SCHEMA shop;
@@ -95,15 +96,15 @@ function uniqueName(): string {
   return `explore${names}_${crypto.randomUUID().slice(0, 8)}`;
 }
 
-async function addConnection(visible: boolean, overrides: Record<string, unknown> = {}) {
+async function addDatabase(visible: boolean, overrides: Record<string, unknown> = {}) {
   const admin = await signedInAs("admin");
-  const res = await request("/api/connections", {
+  const res = await request("/api/databases", {
     method: "POST",
     body: JSON.stringify({ name: uniqueName(), ...target, visible, ...overrides }),
     headers: { cookie: admin.cookie },
   });
   expect(res.status).toBe(201);
-  return connection.parse(await res.json());
+  return database.parse(await res.json());
 }
 
 function get(path: string, cookie: string): Promise<Response> {
@@ -112,36 +113,36 @@ function get(path: string, cookie: string): Promise<Response> {
 
 function rowsPath(id: string, schema: string, table: string): string {
   const query = new URLSearchParams({ schema, table });
-  return `/api/explore/connections/${id}/rows?${query.toString()}`;
+  return `/api/explore/databases/${id}/rows?${query.toString()}`;
 }
 
 function functionPath(id: string, schema: string, name: string, args: string): string {
   const query = new URLSearchParams({ schema, name, arguments: args });
-  return `/api/explore/connections/${id}/function?${query.toString()}`;
+  return `/api/explore/databases/${id}/function?${query.toString()}`;
 }
 
 function structurePath(id: string, schema: string, table: string): string {
   const query = new URLSearchParams({ schema, table });
-  return `/api/explore/connections/${id}/structure?${query.toString()}`;
+  return `/api/explore/databases/${id}/structure?${query.toString()}`;
 }
 
-describe("which connections someone can explore", () => {
-  test("an admin sees hidden connections too, anyone else only the visible ones", async () => {
-    const visible = await addConnection(true);
-    const hidden = await addConnection(false);
+describe("which databases someone can explore", () => {
+  test("an admin sees hidden databases too, anyone else only the visible ones", async () => {
+    const visible = await addDatabase(true);
+    const hidden = await addDatabase(false);
     const admin = await signedInAs("admin");
     const viewer = await signedInAs("viewer");
 
-    const forAdmin = await get("/api/explore/connections", admin.cookie);
-    const forViewer = await get("/api/explore/connections", viewer.cookie);
+    const forAdmin = await get("/api/explore/databases", admin.cookie);
+    const forViewer = await get("/api/explore/databases", viewer.cookie);
 
-    const adminNames = explorableConnectionList
+    const adminNames = explorableDatabaseList
       .parse(await forAdmin.json())
-      .connections.map((c) => c.name);
+      .databases.map((d) => d.name);
     const viewerList = await forViewer.text();
-    const viewerNames = explorableConnectionList
+    const viewerNames = explorableDatabaseList
       .parse(JSON.parse(viewerList))
-      .connections.map((c) => c.name);
+      .databases.map((d) => d.name);
     expect(adminNames).toContain(visible.name);
     expect(adminNames).toContain(hidden.name);
     expect(viewerNames).toContain(visible.name);
@@ -150,11 +151,11 @@ describe("which connections someone can explore", () => {
     expect(viewerList).not.toContain(target.username);
   });
 
-  test("a hidden connection's tables and rows answer 404 to anyone but an admin", async () => {
-    const hidden = await addConnection(false);
+  test("a hidden database's tables and rows answer 404 to anyone but an admin", async () => {
+    const hidden = await addDatabase(false);
     const viewer = await signedInAs("viewer");
 
-    const tables = await get(`/api/explore/connections/${hidden.id}/tables`, viewer.cookie);
+    const tables = await get(`/api/explore/databases/${hidden.id}/tables`, viewer.cookie);
     const rows = await get(rowsPath(hidden.id, "shop", "products"), viewer.cookie);
 
     expect(tables.status).toBe(404);
@@ -162,19 +163,19 @@ describe("which connections someone can explore", () => {
   });
 
   test("nobody signed in explores nothing", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
 
-    expect((await request("/api/explore/connections")).status).toBe(401);
-    expect((await request(`/api/explore/connections/${visible.id}/tables`)).status).toBe(401);
+    expect((await request("/api/explore/databases")).status).toBe(401);
+    expect((await request(`/api/explore/databases/${visible.id}/tables`)).status).toBe(401);
   });
 });
 
 describe("tables", () => {
   test("lists tables and views by schema, without Postgres's own or partitions", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
-    const res = await get(`/api/explore/connections/${visible.id}/tables`, viewer.cookie);
+    const res = await get(`/api/explore/databases/${visible.id}/tables`, viewer.cookie);
 
     expect(res.status).toBe(200);
     const { tables } = targetTableList.parse(await res.json());
@@ -192,10 +193,10 @@ describe("tables", () => {
   });
 
   test("lists functions by schema, name and arguments, without aggregates or extensions'", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
-    const res = await get(`/api/explore/connections/${visible.id}/tables`, viewer.cookie);
+    const res = await get(`/api/explore/databases/${visible.id}/tables`, viewer.cookie);
 
     const { functions } = targetTableList.parse(await res.json());
     expect(functions).toEqual([
@@ -207,7 +208,7 @@ describe("tables", () => {
   });
 
   test("answers a function's definition, telling overloads apart by their arguments", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(functionPath(visible.id, "shop", "price_of", "name text"), viewer.cookie);
@@ -219,7 +220,7 @@ describe("tables", () => {
   });
 
   test("answers 404 for a function that isn't there, or isn't one", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const missing = await get(
@@ -239,10 +240,10 @@ describe("tables", () => {
   });
 
   test("a database that can't be reached says why to an admin", async () => {
-    const unreachable = await addConnection(true, { host: "127.0.0.1", port: 1 });
+    const unreachable = await addDatabase(true, { host: "127.0.0.1", port: 1 });
     const admin = await signedInAs("admin");
 
-    const res = await get(`/api/explore/connections/${unreachable.id}/tables`, admin.cookie);
+    const res = await get(`/api/explore/databases/${unreachable.id}/tables`, admin.cookie);
 
     expect(res.status).toBe(502);
     expect(errorResponse.parse(await res.json()).error).toBe(
@@ -251,16 +252,16 @@ describe("tables", () => {
   });
 
   test("anyone else isn't told where the database is or who connects to it", async () => {
-    const unreachable = await addConnection(true, { host: "127.0.0.1", port: 1 });
-    const refused = await addConnection(true, { password: "not the password" });
+    const unreachable = await addDatabase(true, { host: "127.0.0.1", port: 1 });
+    const refused = await addDatabase(true, { password: "not the password" });
     const viewer = await signedInAs("viewer");
 
-    for (const c of [unreachable, refused]) {
-      const res = await get(`/api/explore/connections/${c.id}/tables`, viewer.cookie);
+    for (const d of [unreachable, refused]) {
+      const res = await get(`/api/explore/databases/${d.id}/tables`, viewer.cookie);
 
       expect(res.status).toBe(502);
       expect(errorResponse.parse(await res.json()).error).toBe(
-        `${c.name} can't be reached right now. An admin can test its connection.`,
+        `${d.name} can't be reached right now. An admin can test its connection.`,
       );
     }
   });
@@ -268,11 +269,11 @@ describe("tables", () => {
 
 describe("catalog", () => {
   test("answers the tables with their columns in order, and the functions", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
     await refreshCatalogs();
 
-    const res = await get(`/api/explore/connections/${visible.id}/catalog`, viewer.cookie);
+    const res = await get(`/api/explore/databases/${visible.id}/catalog`, viewer.cookie);
 
     expect(res.status).toBe(200);
     const catalog = targetCatalog.parse(await res.json());
@@ -316,16 +317,16 @@ describe("catalog", () => {
     ]);
   });
 
-  test("is kept in memory until the job reads every connection's again", async () => {
-    const visible = await addConnection(true);
+  test("is kept in memory until the job reads every database's again", async () => {
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
-    const path = `/api/explore/connections/${visible.id}/catalog`;
+    const path = `/api/explore/databases/${visible.id}/catalog`;
     const listed = async () =>
       targetCatalog.parse(await (await get(path, viewer.cookie)).json()).tables.map((t) => t.name);
     await refreshCatalogs();
     expect(await listed()).not.toContain("added_later");
 
-    const changer = new Client({ ...target, user: target.username });
+    const changer = new Client({ ...target, database: target.dbname, user: target.username });
     await changer.connect();
     await changer.query("CREATE TABLE public.added_later (id int)");
     try {
@@ -338,18 +339,18 @@ describe("catalog", () => {
     }
   });
 
-  test("is empty for a connection the job hasn't read yet, or changed since", async () => {
-    const visible = await addConnection(true);
+  test("is empty for a database the job hasn't read yet, or changed since", async () => {
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
     const admin = await signedInAs("admin");
-    const path = `/api/explore/connections/${visible.id}/catalog`;
+    const path = `/api/explore/databases/${visible.id}/catalog`;
     const catalog = async () => targetCatalog.parse(await (await get(path, viewer.cookie)).json());
     expect(await catalog()).toEqual({ tables: [], functions: [] });
 
     await refreshCatalogs();
     expect((await catalog()).tables).not.toEqual([]);
 
-    const res = await request(`/api/connections/${visible.id}`, {
+    const res = await request(`/api/databases/${visible.id}`, {
       method: "PATCH",
       body: JSON.stringify({ visible: true }),
       headers: { cookie: admin.cookie },
@@ -358,22 +359,22 @@ describe("catalog", () => {
     expect(await catalog()).toEqual({ tables: [], functions: [] });
   });
 
-  test("a hidden connection's answers 404 to anyone but an admin", async () => {
-    const hidden = await addConnection(false);
+  test("a hidden database's answers 404 to anyone but an admin", async () => {
+    const hidden = await addDatabase(false);
     const viewer = await signedInAs("viewer");
     const admin = await signedInAs("admin");
 
-    const path = `/api/explore/connections/${hidden.id}/catalog`;
+    const path = `/api/explore/databases/${hidden.id}/catalog`;
     expect((await get(path, viewer.cookie)).status).toBe(404);
     expect((await get(path, admin.cookie)).status).toBe(200);
   });
 
   test("a database that can't be reached has nothing to complete", async () => {
-    const unreachable = await addConnection(true, { host: "127.0.0.1", port: 1 });
+    const unreachable = await addDatabase(true, { host: "127.0.0.1", port: 1 });
     const viewer = await signedInAs("viewer");
     await refreshCatalogs();
 
-    const res = await get(`/api/explore/connections/${unreachable.id}/catalog`, viewer.cookie);
+    const res = await get(`/api/explore/databases/${unreachable.id}/catalog`, viewer.cookie);
 
     expect(res.status).toBe(200);
     expect(targetCatalog.parse(await res.json())).toEqual({ tables: [], functions: [] });
@@ -382,7 +383,7 @@ describe("catalog", () => {
 
 describe("rows", () => {
   test("answers a table's columns with their types, and every value as Postgres prints it", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(rowsPath(visible.id, "shop", "products"), viewer.cookie);
@@ -410,7 +411,7 @@ describe("rows", () => {
   });
 
   test("a view with no rows still has its columns", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(rowsPath(visible.id, "shop", "cheap"), viewer.cookie);
@@ -426,7 +427,7 @@ describe("rows", () => {
   });
 
   test("names that need quoting are quoted", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(rowsPath(visible.id, "public", 'Odd "name"'), viewer.cookie);
@@ -438,7 +439,7 @@ describe("rows", () => {
   });
 
   test(`stops at ${ROW_CAP} rows and says there are more`, async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(rowsPath(visible.id, "public", "many"), viewer.cookie);
@@ -450,7 +451,7 @@ describe("rows", () => {
   });
 
   test("reads in a read-only transaction, even as a role that could write", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(rowsPath(visible.id, "public", "sneaky"), viewer.cookie);
@@ -462,12 +463,12 @@ describe("rows", () => {
   });
 
   test("a table that isn't there, or isn't named, says so", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const missing = await get(rowsPath(visible.id, "shop", "nope"), viewer.cookie);
     const unnamed = await get(
-      `/api/explore/connections/${visible.id}/rows?schema=shop`,
+      `/api/explore/databases/${visible.id}/rows?schema=shop`,
       viewer.cookie,
     );
 
@@ -476,12 +477,12 @@ describe("rows", () => {
     expect(unnamed.status).toBe(400);
   });
 
-  test("a connection's new settings take effect on its next read", async () => {
-    const visible = await addConnection(true);
+  test("a database's new settings take effect on its next read", async () => {
+    const visible = await addDatabase(true);
     const admin = await signedInAs("admin");
     expect((await get(rowsPath(visible.id, "shop", "products"), admin.cookie)).status).toBe(200);
 
-    await request(`/api/connections/${visible.id}`, {
+    await request(`/api/databases/${visible.id}`, {
       method: "PATCH",
       body: JSON.stringify({ password: "not the password" }),
       headers: { cookie: admin.cookie },
@@ -496,7 +497,7 @@ describe("rows", () => {
 });
 
 function runQuery(id: string, sql: unknown, cookie: string, offset?: number) {
-  return request(`/api/explore/connections/${id}/query`, {
+  return request(`/api/explore/databases/${id}/query`, {
     method: "POST",
     body: JSON.stringify({ sql, offset }),
     headers: { cookie },
@@ -505,7 +506,7 @@ function runQuery(id: string, sql: unknown, cookie: string, offset?: number) {
 
 describe("structure", () => {
   test("answers a table's columns, constraints, indexes and triggers", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(structurePath(visible.id, "shop", "orders"), viewer.cookie);
@@ -619,7 +620,7 @@ describe("structure", () => {
   });
 
   test("a key of several columns comes first, as the key has them", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(structurePath(visible.id, "shop", "prices"), viewer.cookie);
@@ -633,7 +634,7 @@ describe("structure", () => {
   });
 
   test("answers the foreign keys of other tables that refer to a table", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(structurePath(visible.id, "shop", "products"), viewer.cookie);
@@ -649,7 +650,7 @@ describe("structure", () => {
   });
 
   test("answers a view's definition, and no size or rows", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(structurePath(visible.id, "shop", "cheap"), viewer.cookie);
@@ -660,7 +661,7 @@ describe("structure", () => {
   });
 
   test("answers a partitioned table's partition key and partitions", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await get(structurePath(visible.id, "public", "events"), viewer.cookie);
@@ -679,9 +680,9 @@ describe("structure", () => {
     });
   });
 
-  test("a table that isn't there says so, and a hidden connection's answer 404", async () => {
-    const visible = await addConnection(true);
-    const hidden = await addConnection(false);
+  test("a table that isn't there says so, and a hidden database's answer 404", async () => {
+    const visible = await addDatabase(true);
+    const hidden = await addDatabase(false);
     const viewer = await signedInAs("viewer");
 
     const missing = await get(structurePath(visible.id, "shop", "nope"), viewer.cookie);
@@ -695,7 +696,7 @@ describe("structure", () => {
 
 describe("queries", () => {
   test("answers a statement's columns with their types, and its rows as Postgres prints them", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await runQuery(
@@ -723,7 +724,7 @@ describe("queries", () => {
   });
 
   test("columns of the same name are all there", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await runQuery(visible.id, "select 1, 'a'", viewer.cookie);
@@ -738,7 +739,7 @@ describe("queries", () => {
   });
 
   test("a statement that returns no rows answers no columns", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await runQuery(visible.id, "set local work_mem = '8MB'", viewer.cookie);
@@ -748,7 +749,7 @@ describe("queries", () => {
   });
 
   test(`stops at ${ROW_CAP} rows and says there are more`, async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await runQuery(
@@ -763,7 +764,7 @@ describe("queries", () => {
   });
 
   test("answers the page after the rows it's told to skip", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
     const sql = `select n from generate_series(1, ${ROW_CAP * 5 + 5}) as n order by n`;
 
@@ -787,7 +788,7 @@ describe("queries", () => {
   });
 
   test(`skips at most ${MAX_QUERY_ROWS.toLocaleString("en")} rows`, async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await runQuery(visible.id, "select 1", viewer.cookie, MAX_QUERY_ROWS + 1);
@@ -796,7 +797,7 @@ describe("queries", () => {
   });
 
   test("runs in a read-only transaction, even as a role that could write", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const insert = await runQuery(
@@ -816,7 +817,7 @@ describe("queries", () => {
   });
 
   test("runs one statement at a time", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const res = await runQuery(
@@ -830,7 +831,7 @@ describe("queries", () => {
   });
 
   test("says what's wrong with the SQL", async () => {
-    const visible = await addConnection(true);
+    const visible = await addDatabase(true);
     const viewer = await signedInAs("viewer");
 
     const typo = await runQuery(visible.id, "selec 1", viewer.cookie);
@@ -845,8 +846,8 @@ describe("queries", () => {
     expect(queryResult.parse(await comment.json())).toMatchObject({ columns: [], rows: [] });
   });
 
-  test("a hidden connection answers 404 to anyone but an admin", async () => {
-    const hidden = await addConnection(false);
+  test("a hidden database answers 404 to anyone but an admin", async () => {
+    const hidden = await addDatabase(false);
     const viewer = await signedInAs("viewer");
     const admin = await signedInAs("admin");
 

@@ -40,7 +40,7 @@ import { SaveQueryDialog, ScopeBadge } from "@/queries/SavedQueryDialogs";
 import { navigate, useSearchParams } from "@/router";
 
 import {
-  fetchExplorableConnections,
+  fetchExplorableDatabases,
   fetchFdwOverview,
   fetchFunctionDefinition,
   fetchCatalog,
@@ -57,7 +57,7 @@ type Answer = { kind: "done"; result: QueryResult } | { kind: "failed"; message:
 // What the last run to end answered, kept on screen while the next one runs, rather than
 // swapped for a spinner and back. `n` counts runs, so each answer fades in anew. `sql` is what
 // was run, which the pages after the first run again, whatever the editor holds by then, and
-// `on` where: a connection's id, or {@link MULTI_DATABASE} for every database at once.
+// `on` where: a database's id, or {@link MULTI_DATABASE} for every database at once.
 interface Outcome {
   answer: Answer;
   on: string;
@@ -161,7 +161,7 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * included, are saved over it; any other is saved as a new one.
  *
  * Picking **Multi-database** (`?multi`) runs queries on every visible database at once, through
- * postgres_fdw, with each table written as `<connection>__<schema>.<table>`. The tables listed
+ * postgres_fdw, with each table written as `<database>__<schema>.<table>`. The tables listed
  * beside it are then every such database's, under its name, written that way when clicked or
  * copied, and so are those the editor completes; the databases left out are listed below them,
  * with why. A query that names a table that doesn't exist says how to write one.
@@ -169,7 +169,7 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
 export function ExplorePage({ user }: { user: Me }) {
   const isAdmin = user.role === "admin";
   const params = useSearchParams();
-  const connections = useLoaded(fetchExplorableConnections);
+  const databases = useLoaded(fetchExplorableDatabases);
   const queryId = params.get("query");
   const [opened, setOpened] = useState<SavedQuery | undefined>(undefined);
   const [openError, setOpenError] = useState<{ id: string; message: string } | null>(null);
@@ -177,15 +177,13 @@ export function ExplorePage({ user }: { user: Me }) {
   const savedQuery = opened?.id === queryId ? opened : undefined;
   // Whether queries run on every database at once, through postgres_fdw: as the address says,
   // else as the open saved query does.
-  const multi = params.has("multi") || (!params.has("connection") && savedQuery?.fdw === true);
+  const multi = params.has("multi") || (!params.has("database") && savedQuery?.fdw === true);
   // The database in the address, else the open saved query's.
-  const chosenName = multi
-    ? null
-    : (params.get("connection") ?? savedQuery?.connection?.name ?? null);
+  const chosenName = multi ? null : (params.get("database") ?? savedQuery?.database?.name ?? null);
   const [sql, setSql] = useState("");
-  // The table whose structure is shown, if any, and the connection it's in.
+  // The table whose structure is shown, if any, and the database it's in.
   const [described, setDescribed] = useState<
-    { connectionId: string; table: TargetTable } | undefined
+    { databaseId: string; table: TargetTable } | undefined
   >(undefined);
   // Why the function clicked last couldn't be loaded, if it couldn't.
   const [functionError, setFunctionError] = useState<string | undefined>(undefined);
@@ -224,30 +222,30 @@ export function ExplorePage({ user }: { user: Me }) {
   // The saved query just opened, to run once its database is picked.
   const runOnOpen = useRef<string | undefined>(undefined);
 
-  const list = connections.kind === "loaded" ? connections.value : [];
+  const list = databases.kind === "loaded" ? databases.value : [];
   // With none in the address, the first database is picked, once a saved query being opened has
   // said whether it has one of its own, so its tables aren't loaded for nothing.
   const opening = queryId !== null && !savedQuery && openError?.id !== queryId;
-  const connection = multi
+  const database = multi
     ? undefined
-    : (list.find((c) => c.name === chosenName) ??
+    : (list.find((d) => d.name === chosenName) ??
       (chosenName === null && !opening ? list[0] : undefined));
-  const connectionId = connection?.id;
-  // Where a run goes: the connection picked, or every database at once.
-  const on = multi ? MULTI_DATABASE : connectionId;
-  // The same in the address and the database picker, by the connection's name.
-  const picked = multi ? MULTI_DATABASE : connection?.name;
+  const databaseId = database?.id;
+  // Where a run goes: the database picked, or every database at once.
+  const on = multi ? MULTI_DATABASE : databaseId;
+  // The same in the address and the database picker, by the database's name.
+  const picked = multi ? MULTI_DATABASE : database?.name;
 
   const loadTables = useMemo(
-    () => (connectionId ? () => fetchTables(connectionId) : null),
-    [connectionId],
+    () => (databaseId ? () => fetchTables(databaseId) : null),
+    [databaseId],
   );
   const tables = useLoaded(loadTables);
   // For the editor to complete names, columns included. Not shown when it fails: the table list
   // says why the database can't be read, and the editor still completes keywords.
   const loadCatalog = useMemo(
-    () => (connectionId ? () => fetchCatalog(connectionId) : null),
-    [connectionId],
+    () => (databaseId ? () => fetchCatalog(databaseId) : null),
+    [databaseId],
   );
   const catalog = useLoaded(loadCatalog);
   // Which databases a multi-database query reads, with their tables, read again each time it's
@@ -419,20 +417,20 @@ export function ExplorePage({ user }: { user: Me }) {
       {/* No heading in sight: the page is all data, and the header says where it is. */}
       <h1 className="sr-only">Explore</h1>
 
-      {connections.kind === "loading" && <Loading />}
-      {connections.kind === "failed" && (
+      {databases.kind === "loading" && <Loading />}
+      {databases.kind === "failed" && (
         <p role="alert" className="animate-fade-in text-sm text-destructive">
-          Couldn't load databases: {connections.message}
+          Couldn't load databases: {databases.message}
         </p>
       )}
-      {connections.kind === "loaded" && list.length === 0 && <NoDatabases isAdmin={isAdmin} />}
+      {databases.kind === "loaded" && list.length === 0 && <NoDatabases isAdmin={isAdmin} />}
 
       {list.length > 0 && (
         <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
           {/* One column as wide as the aside, so a long table name is cut short, not widening it. */}
           <aside className="grid grid-cols-1 content-start gap-3">
             <DatabaseSelect
-              connections={list}
+              databases={list}
               value={picked}
               onChange={(name) => {
                 drop();
@@ -460,20 +458,20 @@ export function ExplorePage({ user }: { user: Me }) {
             {overview.kind === "loaded" && overview.value.available && (
               <MultiDatabaseList
                 overview={overview.value}
-                onOpen={(database, t) => {
+                onOpen={(listed, t) => {
                   openings.current += 1;
                   setFunctionError(undefined);
                   const text = `select * from ${sqlTableName({
                     ...t,
-                    schema: `${database.name}__${t.schema}`,
+                    schema: `${listed.name}__${t.schema}`,
                   })}`;
                   setSql(text);
                   setView("table");
                   drop();
                   start(text);
                 }}
-                onDescribe={(database, table) => {
-                  setDescribed({ connectionId: database.id, table });
+                onDescribe={(listed, table) => {
+                  setDescribed({ databaseId: listed.id, table });
                 }}
               />
             )}
@@ -484,9 +482,9 @@ export function ExplorePage({ user }: { user: Me }) {
                 Couldn't list tables: {tables.message}
               </p>
             )}
-            {tables.kind === "loaded" && connection && (
+            {tables.kind === "loaded" && database && (
               <TableList
-                connection={connection.name}
+                database={database.name}
                 tables={tables.value.tables}
                 functions={tables.value.functions}
                 onOpen={(t) => {
@@ -509,7 +507,7 @@ export function ExplorePage({ user }: { user: Me }) {
                   setOutcome(undefined);
                   setStatus("idle");
                   setFunctionError(undefined);
-                  fetchFunctionDefinition(connection.id, fn).then(
+                  fetchFunctionDefinition(database.id, fn).then(
                     (definition) => {
                       if (openings.current !== thisOpening) return;
                       setSql(definition);
@@ -521,13 +519,13 @@ export function ExplorePage({ user }: { user: Me }) {
                   );
                 }}
                 onDescribe={(table) => {
-                  setDescribed({ connectionId: connection.id, table });
+                  setDescribed({ databaseId: database.id, table });
                 }}
               />
             )}
             {described && (
               <TableStructureDialog
-                connectionId={described.connectionId}
+                databaseId={described.databaseId}
                 table={described.table}
                 onOpenChange={(open) => {
                   if (!open) setDescribed(undefined);
@@ -553,7 +551,7 @@ export function ExplorePage({ user }: { user: Me }) {
                 )}
               </div>
             )}
-            {chosenName !== null && !connection && (
+            {chosenName !== null && !database && (
               <p className="text-sm text-muted-foreground">
                 There's no database called {chosenName} to explore.
               </p>

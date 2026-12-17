@@ -28,7 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FormError } from "@/connections/ConnectionForm";
+import { FormError } from "@/databases/DatabaseForm";
 import { describeError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 

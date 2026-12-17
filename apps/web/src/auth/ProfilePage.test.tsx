@@ -10,7 +10,7 @@ import { server } from "../../test/server";
 
 test("opens from the account menu", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Account menu" }));
   await user.click(screen.getByRole("menuitem", { name: "Your profile" }));

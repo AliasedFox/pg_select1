@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { FormError } from "@/connections/ConnectionForm";
+import { FormError } from "@/databases/DatabaseForm";
 import { describeError } from "@/lib/api";
 import { useLoaded } from "@/lib/loaded";
 import { fetchSavedQueries } from "@/queries/api";

@@ -11,14 +11,14 @@ import {
   withQueryRole,
 } from "../../fdw";
 import {
-  listExplorableConnections,
-  listVisibleConnectionIds,
+  listExplorableDatabases,
+  listVisibleDatabaseIds,
   listVisibleTargets,
-} from "../connection/service";
+} from "../database/service";
 import { catalogFor } from "./catalog";
 import { asHttpError, readPage } from "./service";
 
-// The tables of a connection's catalog that get a foreign table: not a target's own foreign
+// The tables of a database's catalog that get a foreign table: not a target's own foreign
 // tables, since reading them would take a second hop, with a user mapping only that target has,
 // and a connection to the fdw database would otherwise declare its foreign tables again, nested
 // in its schemas, each time.
@@ -29,10 +29,10 @@ function foreignTablesOf(tables: readonly CatalogTable[]): CatalogTable[] {
 type Available = Extract<FdwOverview, { available: true }>;
 
 /**
- * Answers whether fdw queries work, and if so, which of the connections `user` can explore they
+ * Answers whether fdw queries work, and if so, which of the databases `user` can explore they
  * read, each with the tables {@link runFdwQuery} gives it, and which they leave out, with why:
  * hidden ones, which only admins see, those without a password, those whose password can't be
- * decrypted and those whose database can't be read. A connection whose catalog the API hasn't
+ * decrypted and those whose database can't be read. A database whose catalog the API hasn't
  * read yet is read now, as an fdw query would.
  */
 export async function describeFdw(user: SessionUser): Promise<FdwOverview> {
@@ -40,8 +40,8 @@ export async function describeFdw(user: SessionUser): Promise<FdwOverview> {
   if (!status.ok) return { available: false, reason: status.error };
 
   const [explorable, visible, targets] = await Promise.all([
-    listExplorableConnections(user),
-    listVisibleConnectionIds(),
+    listExplorableDatabases(user),
+    listVisibleDatabaseIds(),
     listVisibleTargets(),
   ]);
   type Described = Available["databases"][number] | Available["leftOut"][number];
@@ -54,21 +54,21 @@ export async function describeFdw(user: SessionUser): Promise<FdwOverview> {
           reason: "It's hidden, and only visible databases are queried together.",
         };
       }
-      const connection = targets.find((t) => t.id === id);
-      if (!connection) {
+      const database = targets.find((t) => t.id === id);
+      if (!database) {
         return {
           id,
           name,
           reason: "Its password can't be decrypted, since PG_SELECT1_SECRET_KEY has changed.",
         };
       }
-      if (connection.target.password === undefined) {
+      if (database.target.password === undefined) {
         return { id, name, reason: "It has no password, which postgres_fdw needs." };
       }
       try {
-        return { id, name, tables: foreignTablesOf((await catalogFor(connection)).tables) };
+        return { id, name, tables: foreignTablesOf((await catalogFor(database)).tables) };
       } catch {
-        return { id, name, reason: "Its database can't be read." };
+        return { id, name, reason: "It can't be read." };
       }
     }),
   );
@@ -80,12 +80,12 @@ export async function describeFdw(user: SessionUser): Promise<FdwOverview> {
 }
 
 /**
- * Runs one SQL statement on every visible connection at once, through postgres_fdw, for `user`, and
- * answers as a query on one connection does. Hidden connections are left out, for admins too,
- * since every fdw query runs as one role, and anything the fdw database has for a connection that
- * isn't visible, or no longer exists, is dropped first. Each connection's tables are
- * `<connection>__<schema>.<table>`, built in the fdw database from its catalog the first time and
- * again once its tables, by the catalog's hash, or its settings change. Connections without a
+ * Runs one SQL statement on every visible database at once, through postgres_fdw, for `user`, and
+ * answers as a query on one database does. Hidden databases are left out, for admins too,
+ * since every fdw query runs as one role, and anything the fdw database has for a database that
+ * isn't visible, or no longer exists, is dropped first. Each database's tables are
+ * `<database>__<schema>.<table>`, built in the fdw database from its catalog the first time and
+ * again once its tables, by the catalog's hash, or its settings change. Databases without a
  * password, which postgres_fdw needs, and those that can't be read are left out, so their tables
  * don't exist.
  *
@@ -101,16 +101,16 @@ export async function runFdwQuery(
   const status = await checkFdw();
   if (!status.ok) throw new HttpError(409, `fdw queries are off: ${status.error}`);
 
-  const connections = await listVisibleTargets();
-  await dropForeignTablesExcept(connections.map((c) => c.name));
-  for (const connection of connections) {
-    const { password } = connection.target;
+  const databases = await listVisibleTargets();
+  await dropForeignTablesExcept(databases.map((d) => d.name));
+  for (const database of databases) {
+    const { password } = database.target;
     if (password === undefined) continue;
     try {
-      const catalog = await catalogFor(connection);
+      const catalog = await catalogFor(database);
       const tables = foreignTablesOf(catalog.tables);
       // Built again only when its tables, by the catalog's hash, or its settings have changed.
-      await ensureForeignTables(connection, password, tables, catalog.hash);
+      await ensureForeignTables(database, password, tables, catalog.hash);
     } catch {
       // Left out: a query that uses its tables says they don't exist.
     }

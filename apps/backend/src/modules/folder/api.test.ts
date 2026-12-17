@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  connection,
+  database,
   dashboard,
   errorResponse,
   folder,
@@ -20,13 +20,13 @@ const url = new URL(process.env.DATABASE_URL ?? "");
 const admin = await signedInAs("admin");
 
 const shopRes = await request(
-  "/api/connections",
+  "/api/databases",
   json(
     {
       name: `folders_${crypto.randomUUID().slice(0, 8)}`,
       host: url.hostname,
       port: Number(url.port),
-      database: url.pathname.slice(1),
+      dbname: url.pathname.slice(1),
       username: "nobody",
       sslMode: "disable",
       visible: true,
@@ -34,7 +34,7 @@ const shopRes = await request(
     admin.cookie,
   ),
 );
-const shop = connection.parse(await shopRes.json());
+const shop = database.parse(await shopRes.json());
 
 async function make(cookie: string, overrides: Record<string, unknown> = {}) {
   const res = await request(
@@ -74,7 +74,7 @@ async function saveQuery(cookie: string, overrides: Record<string, unknown> = {}
       {
         name: `Query ${crypto.randomUUID().slice(0, 8)}`,
         sql: "select 1",
-        connectionId: shop.id,
+        databaseId: shop.id,
         ...overrides,
       },
       cookie,

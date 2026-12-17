@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 
 import {
-  connections,
+  databases,
   customerStructure,
   multiDatabaseQuery,
   orderTotalDefinition,
@@ -22,7 +22,7 @@ import {
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
-const shop = connections.find((c) => c.name === "shop");
+const shop = databases.find((d) => d.name === "shop");
 
 // The SQL in the editor, which is CodeMirror's, so there's no textarea to read the value of.
 function sqlOf(editor: HTMLElement): string {
@@ -43,7 +43,7 @@ function selectionOf(editor: HTMLElement): string {
 test("picks a database, runs a query on it and shows its rows", async () => {
   const asked: { id: string; body: unknown }[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ params, request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ params, request }) => {
       const body: unknown = await request.json();
       asked.push({ id: String(params.id), body });
       return HttpResponse.json(queryRows);
@@ -54,7 +54,7 @@ test("picks a database, runs a query on it and shows its rows", async () => {
 
   await user.click(await screen.findByRole("combobox", { name: "Database" }));
   await user.click(await screen.findByRole("option", { name: "shop" }));
-  expect(window.location.search).toBe("?connection=shop");
+  expect(window.location.search).toBe("?database=shop");
   expect(screen.getByRole("button", { name: "Run" })).toHaveProperty("disabled", true);
   await user.type(screen.getByRole("textbox", { name: "SQL" }), "select * from customers");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -81,13 +81,13 @@ test("picks a database, runs a query on it and shows its rows", async () => {
 test("runs select * from a table clicked, in place of the SQL written", async () => {
   const asked: string[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       asked.push(runQueryRequest.parse(await request.json()).sql);
       return HttpResponse.json(queryRows);
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   expect(within(tables).getByText("reporting")).toBeDefined();
@@ -102,7 +102,7 @@ test("runs select * from a table clicked, in place of the SQL written", async ()
 
 test("lists each schema's tables, then its views, materialized views and functions, each by name", async () => {
   server.use(
-    http.get("/api/explore/connections/:id/tables", () =>
+    http.get("/api/explore/databases/:id/tables", () =>
       HttpResponse.json({
         tables: [
           // By name, as the API answers them.
@@ -120,7 +120,7 @@ test("lists each schema's tables, then its views, materialized views and functio
       }),
     ),
   );
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   // Each row's kind, from its tooltip, which a plain table has none of, and its name.
@@ -146,17 +146,17 @@ test("puts a function's definition in the editor, without running it, and clears
   const asked: string[] = [];
   const definitions: string[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       asked.push(runQueryRequest.parse(await request.json()).sql);
       return HttpResponse.json(queryRows);
     }),
-    http.get("/api/explore/connections/:id/function", ({ request }) => {
+    http.get("/api/explore/databases/:id/function", ({ request }) => {
       definitions.push(new URL(request.url).search);
       return HttpResponse.json({ definition: orderTotalDefinition });
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.click(within(tables).getByRole("button", { name: "customers" }));
@@ -185,7 +185,7 @@ test("puts a function's definition in the editor, without running it, and clears
 
 test("says why a function's definition couldn't be loaded", async () => {
   server.use(
-    http.get("/api/explore/connections/:id/function", () =>
+    http.get("/api/explore/databases/:id/function", () =>
       HttpResponse.json(
         { error: "There's no function public.order_total(order_id bigint)" },
         { status: 404 },
@@ -193,7 +193,7 @@ test("says why a function's definition couldn't be loaded", async () => {
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.click(within(tables).getByRole("button", { name: "order_total" }));
@@ -205,7 +205,7 @@ test("says why a function's definition couldn't be loaded", async () => {
 
 test("clears the SQL and the result", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   const sql = screen.getByRole("textbox", { name: "SQL" });
@@ -224,11 +224,11 @@ test("clears the SQL and the result", async () => {
 test("copies a table's name with its schema, quoted, without running it", async () => {
   const asked: string[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       asked.push(runQueryRequest.parse(await request.json()).sql);
       return HttpResponse.json(queryRows);
     }),
-    http.get("/api/explore/connections/:id/tables", () =>
+    http.get("/api/explore/databases/:id/tables", () =>
       HttpResponse.json({
         tables: [
           { schema: "public", name: "customers", kind: "table" },
@@ -240,7 +240,7 @@ test("copies a table's name with its schema, quoted, without running it", async 
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.click(within(tables).getByRole("button", { name: "Copy customers" }));
@@ -261,18 +261,18 @@ test("shows a table's structure in a dialog, without running it", async () => {
   const asked: string[] = [];
   const described: (string | null)[][] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       asked.push(runQueryRequest.parse(await request.json()).sql);
       return HttpResponse.json(queryRows);
     }),
-    http.get("/api/explore/connections/:id/structure", ({ params, request }) => {
+    http.get("/api/explore/databases/:id/structure", ({ params, request }) => {
       const { searchParams } = new URL(request.url);
       described.push([String(params.id), searchParams.get("schema"), searchParams.get("table")]);
       return HttpResponse.json(customerStructure);
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.click(within(tables).getByRole("button", { name: "Structure of customers" }));
@@ -312,7 +312,7 @@ test("shows a table's structure in a dialog, without running it", async () => {
 
 test("shows a view's definition, and not what it can't have", async () => {
   server.use(
-    http.get("/api/explore/connections/:id/structure", () =>
+    http.get("/api/explore/databases/:id/structure", () =>
       HttpResponse.json({
         ...customerStructure,
         schema: "reporting",
@@ -330,7 +330,7 @@ test("shows a view's definition, and not what it can't have", async () => {
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.click(within(tables).getByRole("button", { name: "Structure of open_orders" }));
@@ -349,12 +349,12 @@ test("shows a view's definition, and not what it can't have", async () => {
 
 test("says why a table's structure couldn't be loaded", async () => {
   server.use(
-    http.get("/api/explore/connections/:id/structure", () =>
+    http.get("/api/explore/databases/:id/structure", () =>
       HttpResponse.json({ error: "There's no table public.customers" }, { status: 404 }),
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.click(within(tables).getByRole("button", { name: "Structure of customers" }));
@@ -367,7 +367,7 @@ test("says why a table's structure couldn't be loaded", async () => {
 
 test("shows a table's name whole in a tooltip when it doesn't fit", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const tables = await screen.findByRole("navigation", { name: "Tables" });
   await user.hover(within(tables).getByText("orders"));
@@ -384,7 +384,7 @@ test("shows a table's name whole in a tooltip when it doesn't fit", async () => 
 
 test("runs with Ctrl or ⌘ and Enter", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.keyboard("{Control>}{Enter}{/Control}");
@@ -395,7 +395,7 @@ test("runs with Ctrl or ⌘ and Enter", async () => {
 test("says when there are more rows than it shows, or none", async () => {
   // The rows come as a page with more, and the page after it fails, so it stays at the first.
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       const { offset } = runQueryRequest.parse(await request.json());
       return offset
         ? HttpResponse.json({ error: "The database didn't answer" }, { status: 502 })
@@ -403,14 +403,14 @@ test("says when there are more rows than it shows, or none", async () => {
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
   expect(await screen.findByText("The first 3 rows in 12 ms; scroll for more.")).toBeDefined();
 
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({ ...queryRows, columns: [], rows: [] }),
     ),
   );
@@ -433,7 +433,7 @@ function numbers(from: number, count: number, truncated: boolean) {
 test("reads the next page of rows as the window comes near the last, from the SQL that was run", async () => {
   const asked: { sql: string; offset?: number }[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       const { sql, offset } = runQueryRequest.parse(await request.json());
       asked.push({ sql, offset });
       if (!offset) return HttpResponse.json(numbers(1, 200, true));
@@ -441,7 +441,7 @@ test("reads the next page of rows as the window comes near the last, from the SQ
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const sql = await screen.findByRole("textbox", { name: "SQL" });
   await user.type(sql, "select n from numbers");
@@ -464,7 +464,7 @@ test("reads the next page of rows as the window comes near the last, from the SQ
 test("says when the next page of rows couldn't be read, and reads it again when asked", async () => {
   let fail = true;
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       const { offset } = runQueryRequest.parse(await request.json());
       if (!offset) return HttpResponse.json(numbers(1, 3, true));
       if (fail) return HttpResponse.json({ error: "Too slow" }, { status: 504 });
@@ -472,7 +472,7 @@ test("says when the next page of rows couldn't be read, and reads it again when 
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -486,7 +486,7 @@ test("says when the next page of rows couldn't be read, and reads it again when 
 
 test("copies a value from its cell", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -506,7 +506,7 @@ test("copies a value from its cell", async () => {
 
 test("copies an order by on a column, to paste in the SQL", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   const sql = await screen.findByRole("textbox", { name: "SQL" });
   await user.type(sql, "select 1");
@@ -536,7 +536,7 @@ test("copies an order by on a column, to paste in the SQL", async () => {
 
 test("copies a where on a column, of those that fit its type", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -562,7 +562,7 @@ test("copies a where on a column, of those that fit its type", async () => {
 
 test("copies an and instead when the SQL has a where already", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1 where true");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -575,7 +575,7 @@ test("copies an and instead when the SQL has a where already", async () => {
 
 test("copies a query that counts each group of a column, of those that fit its type", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select * from customers");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -608,12 +608,12 @@ test("copies a query that counts each group of a column, of those that fit its t
 
 test("shows a value whole in a tooltip when it doesn't fit in one line", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({ ...queryRows, rows: [["1", "a@example.com", "two\nlines", null]] }),
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -631,12 +631,12 @@ test("shows a value whole in a tooltip when it doesn't fit in one line", async (
 
 test("says why a query failed", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({ error: 'syntax error at or near "selec"' }, { status: 502 }),
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "selec 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -649,13 +649,13 @@ test("says why a query failed", async () => {
 test("keeps the last result on screen while the next query runs", async () => {
   const { promise: answered, resolve: answer } = Promise.withResolvers<undefined>();
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
   expect(await screen.findByText("3 rows in 12 ms")).toBeDefined();
   server.use(
-    http.post("/api/explore/connections/:id/query", async () => {
+    http.post("/api/explore/databases/:id/query", async () => {
       await answered;
       return HttpResponse.json({ ...queryRows, rows: queryRows.rows.slice(0, 1) });
     }),
@@ -673,14 +673,14 @@ test("keeps the last result on screen while the next query runs", async () => {
 test("Run waits for the query that's running", async () => {
   let runs = 0;
   server.use(
-    http.post("/api/explore/connections/:id/query", async () => {
+    http.post("/api/explore/databases/:id/query", async () => {
       runs += 1;
       await delay("infinite");
       return HttpResponse.json(queryRows);
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select pg_sleep(60)");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -693,8 +693,8 @@ test("Run waits for the query that's running", async () => {
 
 test("with only one database, it's picked already", async () => {
   server.use(
-    http.get("/api/explore/connections", () =>
-      HttpResponse.json({ connections: [{ id: shop?.id, name: shop?.name }] }),
+    http.get("/api/explore/databases", () =>
+      HttpResponse.json({ databases: [{ id: shop?.id, name: shop?.name }] }),
     ),
   );
   renderApp("/explore");
@@ -703,33 +703,33 @@ test("with only one database, it's picked already", async () => {
 });
 
 test("says when there's nothing to explore, and where to add a database for an admin", async () => {
-  server.use(http.get("/api/explore/connections", () => HttpResponse.json({ connections: [] })));
+  server.use(http.get("/api/explore/databases", () => HttpResponse.json({ databases: [] })));
   const user = userEvent.setup();
   renderApp("/explore");
 
-  await user.click(await screen.findByRole("link", { name: "Add a connection" }));
-  expect(await screen.findByRole("heading", { name: "Connections" })).toBeDefined();
+  await user.click(await screen.findByRole("link", { name: "Add a database" }));
+  expect(await screen.findByRole("heading", { name: "Databases" })).toBeDefined();
 });
 
 test("tells someone who isn't an admin who adds databases", async () => {
   server.use(
     http.get("/api/me", () => HttpResponse.json(viewer)),
-    http.get("/api/explore/connections", () => HttpResponse.json({ connections: [] })),
+    http.get("/api/explore/databases", () => HttpResponse.json({ databases: [] })),
   );
   renderApp("/explore");
 
   expect(
     await screen.findByText(
-      "No databases to explore yet. Connections an admin makes visible will be here.",
+      "No databases to explore yet. Those an admin makes visible will be here.",
     ),
   ).toBeDefined();
 });
 
 test("opens in place of the query page it replaced, on the same database", async () => {
-  renderApp("/query?connection=shop");
+  renderApp("/query?database=shop");
 
   expect(await screen.findByRole("heading", { name: "Explore" })).toBeDefined();
-  expect(window.location.pathname + window.location.search).toBe("/explore?connection=shop");
+  expect(window.location.pathname + window.location.search).toBe("/explore?database=shop");
 });
 
 test("is in the header for everyone", async () => {
@@ -765,7 +765,7 @@ test("saves the SQL as a private query on the database picked, and keeps it open
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Save…" }));
@@ -774,16 +774,14 @@ test("saves the SQL as a private query on the database picked, and keeps it open
   await user.click(form.getByRole("button", { name: "Save" }));
 
   expect(await screen.findByRole("heading", { name: "One" })).toBeDefined();
-  expect(window.location.search).toBe(
-    "?connection=shop&query=0199a1b2-0000-7000-8000-0000000000a9",
-  );
+  expect(window.location.search).toBe("?database=shop&query=0199a1b2-0000-7000-8000-0000000000a9");
   expect(sent).toEqual({
     name: "One",
     description: null,
     sql: "select 1",
     scope: "private",
     fdw: false,
-    connectionId: shop?.id,
+    databaseId: shop?.id,
     display: { type: "table" },
     folderId: null,
   });
@@ -795,7 +793,7 @@ test("saves the SQL as a private query on the database picked, and keeps it open
 test("a viewer can't share a query with everyone", async () => {
   server.use(http.get("/api/me", () => HttpResponse.json(viewer)));
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Save…" }));
@@ -836,7 +834,7 @@ test("saves changes over the saved query open, or as a new one", async () => {
   expect(sent).toEqual({
     sql: `explain ${daily.sql}`,
     fdw: false,
-    connectionId: shop?.id,
+    databaseId: shop?.id,
     display: { type: "table" },
   });
 });
@@ -854,18 +852,18 @@ test("a saved query its user can't change is saved as a new one only", async () 
 test("Clear closes the saved query open", async () => {
   const daily = savedQueries[0]!;
   const user = userEvent.setup();
-  renderApp(`/explore?connection=shop&query=${daily.id}`);
+  renderApp(`/explore?database=shop&query=${daily.id}`);
 
   await screen.findByRole("heading", { name: "Daily signups" });
   await user.click(screen.getByRole("button", { name: "Clear" }));
 
-  expect(window.location.search).toBe("?connection=shop");
+  expect(window.location.search).toBe("?database=shop");
   expect(screen.queryByRole("heading", { name: "Daily signups" })).toBeNull();
   expect(sqlOf(screen.getByRole("textbox", { name: "SQL" }))).toBe("");
 });
 
 test("says so when the saved query asked for isn't there", async () => {
-  renderApp("/explore?connection=shop&query=0199a1b2-0000-7000-8000-0000000000ff");
+  renderApp("/explore?database=shop&query=0199a1b2-0000-7000-8000-0000000000ff");
 
   expect(await screen.findByText(/Couldn't open the saved query: There's no such/)).toBeDefined();
 });
@@ -874,7 +872,7 @@ test("runs a saved query as it opens, once, on its database", async () => {
   const daily = savedQueries[0]!;
   const asked: { id: string; sql: string }[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ params, request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ params, request }) => {
       asked.push({ id: String(params.id), sql: runQueryRequest.parse(await request.json()).sql });
       return HttpResponse.json(queryRows);
     }),
@@ -889,7 +887,7 @@ test("doesn't run a saved query whose database is gone on the one picked instead
   const unpaid = savedQueries[2]!;
   let runs = 0;
   server.use(
-    http.post("/api/explore/connections/:id/query", () => {
+    http.post("/api/explore/databases/:id/query", () => {
       runs += 1;
       return HttpResponse.json(queryRows);
     }),
@@ -901,7 +899,7 @@ test("doesn't run a saved query whose database is gone on the one picked instead
   await user.click(screen.getByRole("combobox", { name: "Database" }));
   await user.click(await screen.findByRole("option", { name: "shop" }));
 
-  expect(window.location.search).toBe(`?connection=shop&query=${unpaid.id}`);
+  expect(window.location.search).toBe(`?database=shop&query=${unpaid.id}`);
   expect(screen.getByRole("button", { name: "Run" })).toHaveProperty("disabled", false);
   expect(runs).toBe(0);
 });
@@ -909,7 +907,7 @@ test("doesn't run a saved query whose database is gone on the one picked instead
 test("picks the first database, by name, when none is in the address", async () => {
   const asked: string[] = [];
   server.use(
-    http.get("/api/explore/connections/:id/tables", ({ params }) => {
+    http.get("/api/explore/databases/:id/tables", ({ params }) => {
       asked.push(String(params.id));
       return HttpResponse.json({ tables: [], functions: [] });
     }),
@@ -920,7 +918,7 @@ test("picks the first database, by name, when none is in the address", async () 
   await waitFor(() => {
     expect(select.textContent).toContain("billing");
   });
-  expect(asked).toEqual([connections.find((c) => c.name === "billing")?.id ?? ""]);
+  expect(asked).toEqual([databases.find((d) => d.name === "billing")?.id ?? ""]);
   expect(window.location.search).toBe("");
 });
 
@@ -928,7 +926,7 @@ test("waits for a saved query to say its database before picking the first", asy
   const daily = savedQueries[0]!;
   const asked: string[] = [];
   server.use(
-    http.get("/api/explore/connections/:id/tables", ({ params }) => {
+    http.get("/api/explore/databases/:id/tables", ({ params }) => {
       asked.push(String(params.id));
       return HttpResponse.json({ tables: [], functions: [] });
     }),
@@ -959,10 +957,10 @@ const ordersByStatus = {
 
 test("charts a result as bars, its columns read from their order, with none to pick", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () => HttpResponse.json(ordersByStatus)),
+    http.post("/api/explore/databases/:id/query", () => HttpResponse.json(ordersByStatus)),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -990,10 +988,10 @@ test("charts a result as bars, its columns read from their order, with none to p
 
 test("charts a result as a line, an area or a pie, and keeps the kind for the next run", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () => HttpResponse.json(ordersByStatus)),
+    http.post("/api/explore/databases/:id/query", () => HttpResponse.json(ordersByStatus)),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -1034,7 +1032,7 @@ test("charts a result as a line, an area or a pie, and keeps the kind for the ne
 
 test("says when there's no column of numbers after the first to chart", async () => {
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -1044,7 +1042,7 @@ test("says when there's no column of numbers after the first to chart", async ()
   expect(await screen.findByText(/There's no column of numbers after the first/)).toBeDefined();
 
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({
         ...ordersByStatus,
         columns: [
@@ -1063,7 +1061,7 @@ test("says when there's no column of numbers after the first to chart", async ()
 
 test("shows a result as the number in its first row's first column, and keeps it for the next run", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({
         ...ordersByStatus,
         columns: [
@@ -1078,7 +1076,7 @@ test("shows a result as the number in its first row's first column, and keeps it
     ),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -1090,7 +1088,7 @@ test("shows a result as the number in its first row's first column, and keeps it
   expect(number.textContent).toBe("revenue1,234,567.50");
 
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({ ...ordersByStatus, rows: [] }),
     ),
   );
@@ -1100,10 +1098,10 @@ test("shows a result as the number in its first row's first column, and keeps it
 
 test("shows a table clicked in the grid, whatever the last result was switched to", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () => HttpResponse.json(ordersByStatus)),
+    http.post("/api/explore/databases/:id/query", () => HttpResponse.json(ordersByStatus)),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -1126,7 +1124,7 @@ test("opens a saved query shown as it was saved, and saves how it's shown", asyn
   const sent: unknown[] = [];
   server.use(
     http.get("/api/saved-queries/:id", () => HttpResponse.json(daily)),
-    http.post("/api/explore/connections/:id/query", () => HttpResponse.json(ordersByStatus)),
+    http.post("/api/explore/databases/:id/query", () => HttpResponse.json(ordersByStatus)),
     http.patch("/api/saved-queries/:id", async ({ request }) => {
       const changes = updateSavedQueryRequest.parse(await request.json());
       sent.push(changes.display);
@@ -1160,7 +1158,7 @@ test("opens a saved query shown as it was saved, and saves how it's shown", asyn
 test("saves a new query shown as its result is, with the chart's kind", async () => {
   let sent: unknown;
   server.use(
-    http.post("/api/explore/connections/:id/query", () => HttpResponse.json(ordersByStatus)),
+    http.post("/api/explore/databases/:id/query", () => HttpResponse.json(ordersByStatus)),
     http.post("/api/saved-queries", async ({ request }) => {
       sent = createSavedQueryRequest.parse(await request.json()).display;
       return HttpResponse.json(
@@ -1170,7 +1168,7 @@ test("saves a new query shown as its result is, with the chart's kind", async ()
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.type(await screen.findByRole("textbox", { name: "SQL" }), "select 1");
   await user.click(screen.getByRole("button", { name: "Run" }));
@@ -1229,7 +1227,7 @@ test("Multi-database runs a table clicked on every database at once, by its pref
     }),
   );
   const user = userEvent.setup();
-  renderApp("/explore?connection=shop");
+  renderApp("/explore?database=shop");
 
   await user.click(await screen.findByRole("combobox", { name: "Database" }));
   await user.click(await screen.findByRole("option", { name: "multi-database" }));
@@ -1267,7 +1265,7 @@ test("Multi-database saves a query on every database at once, and keeps it open 
 
   expect(await screen.findByRole("heading", { name: "Everywhere" })).toBeDefined();
   expect(window.location.search).toBe("?multi&query=0199a1b2-0000-7000-8000-0000000000a9");
-  expect(sent).toMatchObject({ fdw: true, connectionId: null, sql: multiDatabaseQuery.sql });
+  expect(sent).toMatchObject({ fdw: true, databaseId: null, sql: multiDatabaseQuery.sql });
   expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
 });
 
@@ -1295,7 +1293,7 @@ test("a saved multi-database query moved to one database is saved there", async 
     twoDatabases,
     http.patch("/api/saved-queries/:id", async ({ request }) => {
       sent = updateSavedQueryRequest.parse(await request.json());
-      return HttpResponse.json({ ...multiDatabaseQuery, fdw: false, connection: shop });
+      return HttpResponse.json({ ...multiDatabaseQuery, fdw: false, database: shop });
     }),
   );
   const user = userEvent.setup();
@@ -1307,11 +1305,11 @@ test("a saved multi-database query moved to one database is saved there", async 
 
   await user.click(screen.getByRole("combobox", { name: "Database" }));
   await user.click(await screen.findByRole("option", { name: "shop" }));
-  expect(window.location.search).toBe(`?connection=shop&query=${multiDatabaseQuery.id}`);
+  expect(window.location.search).toBe(`?database=shop&query=${multiDatabaseQuery.id}`);
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect(await screen.findByText("Saved.")).toBeDefined();
-  expect(sent).toMatchObject({ fdw: false, connectionId: shop?.id });
+  expect(sent).toMatchObject({ fdw: false, databaseId: shop?.id });
 });
 
 test("Multi-database lists each database's tables under its name, collapsed, and those left out", async () => {

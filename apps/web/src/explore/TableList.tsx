@@ -43,7 +43,7 @@ const itemClass =
   "relative flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-sm text-muted-foreground transition-colors outline-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-transparent before:transition-colors group-hover/table:bg-muted group-hover/table:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:before:bg-highlight";
 
 /**
- * A connection's tables, views, materialized views and functions, under each schema's name,
+ * A database's tables, views, materialized views and functions, under each schema's name,
  * each with an icon for its kind. `public` comes first, in bold, and the other schemas follow in
  * alphabetical order. Within a schema, its tables come first, then its views, its materialized
  * views and its functions, each by name. Clicking a table calls `onOpen`, and a function
@@ -55,7 +55,7 @@ const itemClass =
  * `<prefix>__<schema>`. `label` names the list, "Tables" unless given.
  */
 export function TableList({
-  connection,
+  database,
   tables,
   functions,
   current,
@@ -66,7 +66,7 @@ export function TableList({
   onOpenFunction,
   onDescribe,
 }: {
-  connection: string;
+  database: string;
   tables: TargetTable[];
   functions: TargetFunction[];
   current?: { schema: string; name: string };
@@ -80,7 +80,7 @@ export function TableList({
   if (tables.length === 0 && functions.length === 0) {
     return (
       <p className="animate-fade-in text-sm text-muted-foreground">
-        {connection} has no tables to show.
+        {database} has no tables to show.
       </p>
     );
   }

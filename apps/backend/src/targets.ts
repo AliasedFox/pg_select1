@@ -5,7 +5,7 @@ import { type ClientConfig, Pool, type PoolClient } from "pg";
 export interface Target {
   host: string;
   port: number;
-  database: string;
+  dbname: string;
   username: string;
   password: string | undefined;
   sslMode: SslMode;
@@ -19,7 +19,7 @@ export function clientConfig(target: Target): ClientConfig {
   return {
     host: target.host,
     port: target.port,
-    database: target.database,
+    database: target.dbname,
     user: target.username,
     password: target.password,
     application_name: "pg_select1",
@@ -42,13 +42,13 @@ const CONNECT_TIMEOUT_MS = 10_000;
 
 interface OpenPool {
   pool: Pool;
-  // When the connection's settings last changed: a pool opened before then is out of date.
+  // When the database's settings last changed: a pool opened before then is out of date.
   version: string;
 }
 
 const pools = new Map<string, OpenPool>();
 
-/** A connection to open a pool for: its id, its name, its target, and when its settings last changed. */
+/** A database to open a pool for: its id, its name, its target, and when its settings last changed. */
 export interface PooledTarget {
   id: string;
   name: string;
@@ -64,10 +64,10 @@ export class ConnectError extends Error {
   override name = "ConnectError";
 
   constructor(
-    readonly connection: PooledTarget,
+    readonly database: PooledTarget,
     cause: unknown,
   ) {
-    super(`Couldn't connect to ${connection.name}`, { cause });
+    super(`Couldn't connect to ${database.name}`, { cause });
   }
 }
 
@@ -92,21 +92,21 @@ function poolFor({ id, target, updatedAt }: PooledTarget): Pool {
 }
 
 /**
- * Runs `work` on a client from a connection's pool, opening the pool on first use and again
- * when the connection's settings have changed since, and gives the client back after.
+ * Runs `work` on a client from a database's pool, opening the pool on first use and again
+ * when the database's settings have changed since, and gives the client back after.
  *
  * @throws {ConnectError} when the target can't be reached or refuses the connection, and as
  *   `pg` does when `work` fails.
  */
 export async function withTarget<T>(
-  connection: PooledTarget,
+  database: PooledTarget,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   let client: PoolClient;
   try {
-    client = await poolFor(connection).connect();
+    client = await poolFor(database).connect();
   } catch (error) {
-    throw new ConnectError(connection, error);
+    throw new ConnectError(database, error);
   }
   let broken = false;
   try {
@@ -120,7 +120,7 @@ export async function withTarget<T>(
   }
 }
 
-/** Closes a connection's pool, if it has one, as when the connection is deleted. */
+/** Closes a database's pool, if it has one, as when the database is deleted. */
 export async function closeTarget(id: string): Promise<void> {
   const open = pools.get(id);
   if (!open) return;

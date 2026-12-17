@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { FormError } from "@/connections/ConnectionForm";
+import { FormError } from "@/databases/DatabaseForm";
 import { describeError } from "@/lib/api";
 
 import { createSavedQuery, deleteSavedQuery, placeFor, updateSavedQuery } from "./api";
@@ -152,7 +152,7 @@ function SavedQueryForm({
 }
 
 /**
- * Saves the explorer's SQL as a new query where it runs, `on`, a connection's id or
+ * Saves the explorer's SQL as a new query where it runs, `on`, a database's id or
  * `MULTI_DATABASE` for every database at once, shown as `display` says. It asks for a
  * name, a description and who sees it, then hands the saved query to `onSaved` and closes.
  */

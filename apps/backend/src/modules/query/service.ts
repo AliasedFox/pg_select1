@@ -1,7 +1,7 @@
 import type {
   ChartKind,
   createSavedQueryRequest,
-  ExplorableConnection,
+  ExplorableDatabase,
   QueryDisplay,
   QueryDisplayType,
   QueryResult,
@@ -16,7 +16,7 @@ import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { savedQueries } from "../../schema";
-import { findExplorableConnection } from "../connection/service";
+import { findExplorableDatabase } from "../database/service";
 import { runFdwQuery } from "../explore/fdw";
 import { runQuery } from "../explore/service";
 import { folderFor } from "../folder/service";
@@ -39,13 +39,13 @@ interface SavedQueryRow extends DisplayColumns {
   createdAt: Date;
   updatedAt: Date;
   owner: { id: string; name: string } | null;
-  connection: { id: string; name: string; visible: boolean } | null;
+  database: { id: string; name: string; visible: boolean } | null;
 }
 
-// What a saved query's row comes with: who owns it, and the connection it runs on.
-const withOwnerAndConnection = {
+// What a saved query's row comes with: who owns it, and the database it runs on.
+const withOwnerAndDatabase = {
   owner: { columns: { id: true, name: true } },
-  connection: { columns: { id: true, name: true, visible: true } },
+  database: { columns: { id: true, name: true, visible: true } },
 } as const;
 
 // A private query is its owner's alone; a public one is everyone's.
@@ -64,29 +64,29 @@ function ensureCanShare(scope: QueryScope, user: SessionUser): void {
   }
 }
 
-// The connection a saved query runs on, unless `user` can't explore it: a hidden one, for anyone
+// The database a saved query runs on, unless `user` can't explore it: a hidden one, for anyone
 // but an admin.
-function connectionOf(row: SavedQueryRow, user: SessionUser): ExplorableConnection | null {
-  const { connection } = row;
-  if (!connection || (!connection.visible && user.role !== "admin")) return null;
-  return { id: connection.id, name: connection.name };
+function databaseOf(row: SavedQueryRow, user: SessionUser): ExplorableDatabase | null {
+  const { database } = row;
+  if (!database || (!database.visible && user.role !== "admin")) return null;
+  return { id: database.id, name: database.name };
 }
 
-// Where a query runs once `changes` are made to it: on every connection with `fdw`, which takes
-// it off its connection, or on `connectionId`, which must be one `user` can explore. Taken off
-// fdw or off its connection, it needs another; else it keeps the one it has, or has none.
+// Where a query runs once `changes` are made to it: on every database with `fdw`, which takes
+// it off its database, or on `databaseId`, which must be one `user` can explore. Taken off
+// fdw or off its database, it needs another; else it keeps the one it has, or has none.
 async function placeOf(
-  row: { fdw: boolean; connectionId: string | null },
-  changes: { fdw?: boolean; connectionId?: string | null },
+  row: { fdw: boolean; databaseId: string | null },
+  changes: { fdw?: boolean; databaseId?: string | null },
   user: SessionUser,
-): Promise<{ fdw: boolean; connectionId: string | null }> {
+): Promise<{ fdw: boolean; databaseId: string | null }> {
   const fdw = changes.fdw ?? row.fdw;
-  if (fdw) return { fdw, connectionId: null };
-  if (changes.connectionId) {
-    return { fdw, connectionId: (await findExplorableConnection(changes.connectionId, user)).id };
+  if (fdw) return { fdw, databaseId: null };
+  if (changes.databaseId) {
+    return { fdw, databaseId: (await findExplorableDatabase(changes.databaseId, user)).id };
   }
-  if (row.fdw || changes.connectionId === null) throw new HttpError(400, "Pick a database");
-  return { fdw, connectionId: row.connectionId };
+  if (row.fdw || changes.databaseId === null) throw new HttpError(400, "Pick a database");
+  return { fdw, databaseId: row.databaseId };
 }
 
 // The columns that keep `display`: a chart's kind only for a chart.
@@ -109,7 +109,7 @@ function toSavedQuery(row: SavedQueryRow, user: SessionUser): SavedQuery {
     sql: row.sql,
     scope: row.scope,
     fdw: row.fdw,
-    connection: connectionOf(row, user),
+    database: databaseOf(row, user),
     display: displayOf(row),
     folderId: row.folderId,
     owner: row.owner,
@@ -122,7 +122,7 @@ function toSavedQuery(row: SavedQueryRow, user: SessionUser): SavedQuery {
 async function findVisible(id: string, user: SessionUser): Promise<SavedQueryRow> {
   const row = await db.query.savedQueries.findFirst({
     where: { id },
-    with: withOwnerAndConnection,
+    with: withOwnerAndDatabase,
   });
   // Someone else's private query is as good as missing.
   if (!row || !canSee(row, user)) throw new HttpError(404, "There's no such saved query");
@@ -138,7 +138,7 @@ export async function listSavedQueries(user: SessionUser): Promise<SavedQuery[]>
   const rows = await db.query.savedQueries.findMany({
     where: { OR: [{ scope: "public" }, { ownerId: user.id }] },
     orderBy: { name: "asc" },
-    with: withOwnerAndConnection,
+    with: withOwnerAndDatabase,
   });
   return rows.map((row) => toSavedQuery(row, user));
 }
@@ -156,7 +156,7 @@ export async function findVisibleSavedQueries(
   const rows = (
     await db.query.savedQueries.findMany({
       where: { id: { in: unique } },
-      with: withOwnerAndConnection,
+      with: withOwnerAndDatabase,
     })
   ).filter((row) => canSee(row, user));
   return new Map(rows.map((row) => [row.id, toSavedQuery(row, user)]));
@@ -172,12 +172,12 @@ export async function getSavedQuery(id: string, user: SessionUser): Promise<Save
 }
 
 /**
- * Runs a saved query `user` sees where it's saved to run, on its connection or, with fdw, on
- * every connection at once, and answers a page of its rows as {@link runQuery} does, so a query
+ * Runs a saved query `user` sees where it's saved to run, on its database or, with fdw, on
+ * every database at once, and answers a page of its rows as {@link runQuery} does, so a query
  * can be checked as it's saved, before it's on a dashboard.
  *
  * @throws {HttpError} a 404 when there's no such query, or it's someone else's private one, a
- *   400 when its connection is gone or hidden from `user`, and as {@link runQuery} and
+ *   400 when its database is gone or hidden from `user`, and as {@link runQuery} and
  *   {@link runFdwQuery} do.
  */
 export async function runSavedQuery(
@@ -187,17 +187,17 @@ export async function runSavedQuery(
 ): Promise<QueryResult> {
   const row = await findVisible(id, user);
   if (row.fdw) return runFdwQuery(row.sql, user, offset);
-  const connection = connectionOf(row, user);
-  if (!connection) throw new HttpError(400, "This query has no database you can explore");
-  return runQuery(connection.id, row.sql, user, offset);
+  const database = databaseOf(row, user);
+  if (!database) throw new HttpError(400, "This query has no database you can explore");
+  return runQuery(database.id, row.sql, user, offset);
 }
 
 /**
- * Saves a query for `user`, on a connection they can explore or on every connection at once. It
+ * Saves a query for `user`, on a database they can explore or on every database at once. It
  * isn't run: a query that fails can be saved to fix later, and a multi-database one can be saved
  * where postgres_fdw isn't there.
  *
- * @throws {HttpError} a 403 when a viewer shares it with everyone, a 404 when its connection
+ * @throws {HttpError} a 403 when a viewer shares it with everyone, a 404 when its database
  *   isn't one `user` can explore, and as {@link folderFor} does for its folder.
  */
 export async function createSavedQuery(
@@ -205,7 +205,7 @@ export async function createSavedQuery(
   user: SessionUser,
 ): Promise<SavedQuery> {
   ensureCanShare(input.scope, user);
-  const place = await placeOf({ fdw: false, connectionId: null }, input, user);
+  const place = await placeOf({ fdw: false, databaseId: null }, input, user);
   const folderId = await folderFor(
     { kind: "query", scope: input.scope, scopeChanged: false, current: null },
     input.folderId,
@@ -233,10 +233,10 @@ export async function createSavedQuery(
  * result is shown or the folder it's in. Changing who sees it takes it out of its folder, unless
  * it's moved into one of its new scope at the same time.
  *
- * @throws {HttpError} a 404 when `user` doesn't see it or a new connection isn't one they can
+ * @throws {HttpError} a 404 when `user` doesn't see it or a new database isn't one they can
  *   explore, a 403 when they can't change it, when someone other than its owner changes who sees
  *   it, and when a viewer shares it with everyone, a 400 when it's taken off fdw with no
- *   connection, and as {@link folderFor} does for its folder.
+ *   database, and as {@link folderFor} does for its folder.
  */
 export async function updateSavedQuery(
   id: string,
@@ -255,7 +255,7 @@ export async function updateSavedQuery(
     ensureCanShare(changes.scope, user);
   }
   const place = await placeOf(
-    { fdw: row.fdw, connectionId: row.connection?.id ?? null },
+    { fdw: row.fdw, databaseId: row.database?.id ?? null },
     changes,
     user,
   );

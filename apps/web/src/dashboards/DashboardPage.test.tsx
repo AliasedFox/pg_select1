@@ -23,7 +23,7 @@ const [daily, open, unpaid] = savedQueries;
 function recordRuns(): string[] {
   const ran: string[] = [];
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       ran.push(runQueryRequest.parse(await request.json()).sql);
       return HttpResponse.json(queryRows);
     }),
@@ -69,7 +69,7 @@ test("shows its title and description, and each query's rows, in order", async (
 
 test("shows each query as it was saved: a chart, a number or a table", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", async ({ request }) => {
+    http.post("/api/explore/databases/:id/query", async ({ request }) => {
       const { sql } = runQueryRequest.parse(await request.json());
       return HttpResponse.json(sql === daily?.sql ? signupRows : queryRows);
     }),
@@ -103,7 +103,7 @@ test("shows each query as it was saved: a chart, a number or a table", async () 
   expect(within(number).getByText("id")).toBeDefined();
   // One value, so its database rather than how many rows it had and how long they took.
   expect(orders.queryByText("1 row in 12 ms")).toBeNull();
-  expect(orders.getByText(open!.connection!.name)).toBeDefined();
+  expect(orders.getByText(open!.database!.name)).toBeDefined();
   expect(orders.queryByRole("table")).toBeNull();
 });
 
@@ -149,7 +149,7 @@ test("opens a query in the explorer", async () => {
   await user.click(await screen.findByRole("link", { name: "Open orders" }));
 
   expect(window.location.pathname).toBe("/explore");
-  expect(window.location.search).toBe(`?connection=shop&query=${open?.id}`);
+  expect(window.location.search).toBe(`?database=shop&query=${open?.id}`);
 });
 
 test("moves a query down, keeping its rows, and saves the new order", async () => {
@@ -388,7 +388,7 @@ test("runs its queries again as often as it says, counting from when they last r
 
 test("says why a query failed", async () => {
   server.use(
-    http.post("/api/explore/connections/:id/query", () =>
+    http.post("/api/explore/databases/:id/query", () =>
       HttpResponse.json({ error: 'relation "customers" does not exist' }, { status: 400 }),
     ),
   );

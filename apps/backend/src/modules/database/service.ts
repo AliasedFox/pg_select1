@@ -1,10 +1,10 @@
 import type {
-  Connection,
-  createConnectionRequest,
-  ExplorableConnection,
-  testConnectionRequest,
+  Database,
+  createDatabaseRequest,
+  ExplorableDatabase,
+  testDatabaseRequest,
   TestConnectionResult,
-  updateConnectionRequest,
+  updateDatabaseRequest,
 } from "@pg_select1/shared";
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
@@ -15,15 +15,15 @@ import { decryptSecret, encryptSecret } from "../../crypto";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { dropForeignTables, type FdwTarget } from "../../fdw";
-import { connections } from "../../schema";
+import { databases } from "../../schema";
 import { clientConfig, closeTarget, type PooledTarget, type Target } from "../../targets";
 
-type ConnectionRow = typeof connections.$inferSelect;
+type DatabaseRow = typeof databases.$inferSelect;
 
 // How long a test waits for a database to answer, connecting and then querying.
 const TEST_TIMEOUT_MS = 10_000;
 
-function toConnection(row: ConnectionRow): Connection {
+function toDatabase(row: DatabaseRow): Database {
   return {
     id: row.id,
     name: row.name,
@@ -31,7 +31,7 @@ function toConnection(row: ConnectionRow): Connection {
     port: row.port,
     fdwHostOverride: row.fdwHostOverride,
     fdwPortOverride: row.fdwPortOverride,
-    database: row.database,
+    dbname: row.dbname,
     username: row.username,
     hasPassword: row.encryptedPassword !== null,
     sslMode: row.sslMode,
@@ -41,38 +41,38 @@ function toConnection(row: ConnectionRow): Connection {
   };
 }
 
-async function findConnection(id: string): Promise<ConnectionRow> {
-  const row = await db.query.connections.findFirst({ where: { id } });
-  if (!row) throw new HttpError(404, "There's no such connection");
+async function findDatabase(id: string): Promise<DatabaseRow> {
+  const row = await db.query.databases.findFirst({ where: { id } });
+  if (!row) throw new HttpError(404, "There's no such database");
   return row;
 }
 
 async function ensureNameIsFree(name: string, exceptId?: string): Promise<void> {
-  const existing = await db.query.connections.findFirst({ columns: { id: true }, where: { name } });
+  const existing = await db.query.databases.findFirst({ columns: { id: true }, where: { name } });
   if (existing && existing.id !== exceptId) {
-    throw new HttpError(409, `There's already a connection called ${name}`);
+    throw new HttpError(409, `There's already a database called ${name}`);
   }
 }
 
 /**
- * Answers a connection's target with its password decrypted, in the API's memory only.
+ * Answers a database's target with its password decrypted, in the API's memory only.
  *
  * @throws {Error} when the password was encrypted under another `PG_SELECT1_SECRET_KEY`.
  */
-function targetOf(row: ConnectionRow): Target {
+function targetOf(row: DatabaseRow): Target {
   return {
     host: row.host,
     port: row.port,
-    database: row.database,
+    dbname: row.dbname,
     username: row.username,
     password: row.encryptedPassword === null ? undefined : decryptSecret(row.encryptedPassword),
     sslMode: row.sslMode,
   };
 }
 
-// A connection's pool settings, with its password decrypted, and where pg_select1's database
+// A database's pool settings, with its password decrypted, and where pg_select1's database
 // reaches it. Throws as {@link targetOf}.
-function fdwTargetOf(row: ConnectionRow): FdwTarget {
+function fdwTargetOf(row: DatabaseRow): FdwTarget {
   return {
     id: row.id,
     name: row.name,
@@ -147,25 +147,25 @@ export async function testTarget(target: Target): Promise<TestConnectionResult> 
   }
 }
 
-/** Answers every connection, by name, for an admin. */
-export async function listConnections(): Promise<Connection[]> {
-  const rows = await db.query.connections.findMany({ orderBy: { name: "asc" } });
-  return rows.map(toConnection);
+/** Answers every database, by name, for an admin. */
+export async function listDatabases(): Promise<Database[]> {
+  const rows = await db.query.databases.findMany({ orderBy: { name: "asc" } });
+  return rows.map(toDatabase);
 }
 
 /**
- * Adds a connection, encrypting its password. It doesn't try connecting: a database can be
+ * Adds a database, encrypting its password. It doesn't try connecting: a database can be
  * added before it's up, and {@link testTarget} is there to check.
  *
- * @throws {HttpError} a 409 when another connection has the name.
+ * @throws {HttpError} a 409 when another database has the name.
  */
-export async function createConnection(
-  input: z.output<typeof createConnectionRequest>,
-): Promise<Connection> {
+export async function createDatabase(
+  input: z.output<typeof createDatabaseRequest>,
+): Promise<Database> {
   await ensureNameIsFree(input.name);
   const { password, fdwHostOverride, fdwPortOverride, ...settings } = input;
   const row = await db
-    .insert(connections)
+    .insert(databases)
     .values({
       ...settings,
       fdwHostOverride: fdwHostOverride ?? null,
@@ -174,22 +174,22 @@ export async function createConnection(
     })
     .returning()
     .then(insertedRow);
-  return toConnection(row);
+  return toDatabase(row);
 }
 
 /**
- * Changes a connection's settings, its password only when a new one is given, and whether it's
+ * Changes a database's settings, its password only when a new one is given, and whether it's
  * visible, and drops its foreign tables, which the next fdw query builds again from the new
  * settings.
  *
- * @throws {HttpError} a 404 when there's no such connection, and a 409 when another one has the
+ * @throws {HttpError} a 404 when there's no such database, and a 409 when another one has the
  *   new name.
  */
-export async function updateConnection(
+export async function updateDatabase(
   id: string,
-  changes: z.output<typeof updateConnectionRequest>,
-): Promise<Connection> {
-  const before = await findConnection(id);
+  changes: z.output<typeof updateDatabaseRequest>,
+): Promise<Database> {
+  const before = await findDatabase(id);
   if (changes.name !== undefined) await ensureNameIsFree(changes.name, id);
 
   const {
@@ -198,7 +198,7 @@ export async function updateConnection(
     port,
     fdwHostOverride,
     fdwPortOverride,
-    database,
+    dbname,
     username,
     sslMode,
     password,
@@ -206,49 +206,47 @@ export async function updateConnection(
   } = changes;
   // Fields left undefined keep what they were; `updatedAt` is set so there's always one to set.
   const [updated] = await db
-    .update(connections)
+    .update(databases)
     .set({
       name,
       host,
       port,
       fdwHostOverride,
       fdwPortOverride,
-      database,
+      dbname,
       username,
       sslMode,
       visible,
       encryptedPassword: password === undefined ? undefined : encryptSecret(password),
       updatedAt: new Date(),
     })
-    .where(eq(connections.id, id))
+    .where(eq(databases.id, id))
     .returning();
-  if (!updated) throw new HttpError(404, "There's no such connection");
+  if (!updated) throw new HttpError(404, "There's no such database");
   await closeTarget(id);
   await dropForeignTables(before.name, id);
-  return toConnection(updated);
+  return toDatabase(updated);
 }
 
 /**
- * Deletes a connection and its encrypted password, closes its pool, and drops its foreign tables,
+ * Deletes a database and its encrypted password, closes its pool, and drops its foreign tables,
  * with the user mapping's copy of its password.
  *
- * @throws {HttpError} a 404 when there's no such connection.
+ * @throws {HttpError} a 404 when there's no such database.
  */
-export async function deleteConnection(id: string): Promise<void> {
-  const row = await findConnection(id);
-  await db.delete(connections).where(eq(connections.id, id));
+export async function deleteDatabase(id: string): Promise<void> {
+  const row = await findDatabase(id);
+  await db.delete(databases).where(eq(databases.id, id));
   await closeTarget(id);
   await dropForeignTables(row.name);
 }
 
 /**
- * Answers the connections someone can explore, by name: every one for an admin, only the
+ * Answers the databases someone can explore, by name: every one for an admin, only the
  * visible ones for anyone else.
  */
-export async function listExplorableConnections(
-  user: SessionUser,
-): Promise<ExplorableConnection[]> {
-  return db.query.connections.findMany({
+export async function listExplorableDatabases(user: SessionUser): Promise<ExplorableDatabase[]> {
+  return db.query.databases.findMany({
     columns: { id: true, name: true },
     where: user.role === "admin" ? {} : { visible: true },
     orderBy: { name: "asc" },
@@ -256,41 +254,41 @@ export async function listExplorableConnections(
 }
 
 /**
- * Answers the connection `id` names, by id and name, checking that `user` can explore it.
+ * Answers the database `id` names, by id and name, checking that `user` can explore it.
  *
- * @throws {HttpError} a 404 when it names no connection, or a hidden one and `user` isn't an
+ * @throws {HttpError} a 404 when it names no database, or a hidden one and `user` isn't an
  *   admin.
  */
-export async function findExplorableConnection(
+export async function findExplorableDatabase(
   id: string,
   user: SessionUser,
-): Promise<ExplorableConnection> {
-  const row = await db.query.connections.findFirst({
+): Promise<ExplorableDatabase> {
+  const row = await db.query.databases.findFirst({
     columns: { id: true, name: true, visible: true },
     where: { id },
   });
   if (!row || (!row.visible && user.role !== "admin")) {
-    throw new HttpError(404, "There's no such connection");
+    throw new HttpError(404, "There's no such database");
   }
   return { id: row.id, name: row.name };
 }
 
 /**
- * Answers a connection someone can explore, with its password decrypted to open its pool.
+ * Answers a database someone can explore, with its password decrypted to open its pool.
  *
- * @throws {HttpError} a 404 when there's no such connection, or it's hidden and `user` isn't an
+ * @throws {HttpError} a 404 when there's no such database, or it's hidden and `user` isn't an
  *   admin, and a 500 when its password can't be decrypted.
  */
 export async function explorableTarget(id: string, user: SessionUser): Promise<PooledTarget> {
-  const row = await findConnection(id);
+  const row = await findDatabase(id);
   if (!row.visible && user.role !== "admin") {
-    throw new HttpError(404, "There's no such connection");
+    throw new HttpError(404, "There's no such database");
   }
   return decrypted(row);
 }
 
-// A connection's target, saying as an HTTP error when its password can't be decrypted.
-function decrypted(row: ConnectionRow): FdwTarget {
+// A database's target, saying as an HTTP error when its password can't be decrypted.
+function decrypted(row: DatabaseRow): FdwTarget {
   try {
     return fdwTargetOf(row);
   } catch {
@@ -301,9 +299,9 @@ function decrypted(row: ConnectionRow): FdwTarget {
   }
 }
 
-/** Answers the ids of the visible connections. */
-export async function listVisibleConnectionIds(): Promise<Set<string>> {
-  const rows = await db.query.connections.findMany({
+/** Answers the ids of the visible databases. */
+export async function listVisibleDatabaseIds(): Promise<Set<string>> {
+  const rows = await db.query.databases.findMany({
     columns: { id: true },
     where: { visible: true },
   });
@@ -311,17 +309,17 @@ export async function listVisibleConnectionIds(): Promise<Set<string>> {
 }
 
 /**
- * Answers the visible connections, each with its password decrypted and where pg_select1's
+ * Answers the visible databases, each with its password decrypted and where pg_select1's
  * database server reaches it, for an fdw query. Hidden ones are left out, for admins too: every fdw
  * query runs as the one `select1_query` role, so what one person's query can read, anyone's can.
  * Those whose password can't be decrypted are left out too.
  */
 export async function listVisibleTargets(): Promise<FdwTarget[]> {
-  return decryptable(await db.query.connections.findMany({ where: { visible: true } }));
+  return decryptable(await db.query.databases.findMany({ where: { visible: true } }));
 }
 
 // The rows' targets, without those whose password can't be decrypted.
-function decryptable(rows: readonly ConnectionRow[]): FdwTarget[] {
+function decryptable(rows: readonly DatabaseRow[]): FdwTarget[] {
   return rows.flatMap((row) => {
     try {
       return [fdwTargetOf(row)];
@@ -332,39 +330,39 @@ function decryptable(rows: readonly ConnectionRow[]): FdwTarget[] {
 }
 
 /**
- * Answers every connection with its password decrypted to open its pool, for work done for
+ * Answers every database with its password decrypted to open its pool, for work done for
  * nobody in particular, like a background job's. Those whose password can't be decrypted, since
  * `PG_SELECT1_SECRET_KEY` has changed, are left out.
  */
 export async function listTargets(): Promise<PooledTarget[]> {
-  return decryptable(await db.query.connections.findMany());
+  return decryptable(await db.query.databases.findMany());
 }
 
 /**
- * Tests a saved connection with its saved settings and password.
+ * Tests a saved database with its saved settings and password.
  *
- * @throws {HttpError} a 404 when there's no such connection.
+ * @throws {HttpError} a 404 when there's no such database.
  */
-export async function testConnection(id: string): Promise<TestConnectionResult> {
-  return testWithSaved(await findConnection(id), {});
+export async function testDatabase(id: string): Promise<TestConnectionResult> {
+  return testWithSaved(await findDatabase(id), {});
 }
 
 /**
  * Tests settings before they're saved, as a form has them. Without a password, the one saved
- * for `connectionId` is used, if any.
+ * for `databaseId` is used, if any.
  *
- * @throws {HttpError} a 404 when `connectionId` names no connection.
+ * @throws {HttpError} a 404 when `databaseId` names no database.
  */
 export async function testSettings(
-  input: z.output<typeof testConnectionRequest>,
+  input: z.output<typeof testDatabaseRequest>,
 ): Promise<TestConnectionResult> {
-  const { connectionId, ...target } = input;
-  if (connectionId === undefined || target.password !== undefined) return testTarget(target);
-  return testWithSaved(await findConnection(connectionId), target);
+  const { databaseId, ...target } = input;
+  if (databaseId === undefined || target.password !== undefined) return testTarget(target);
+  return testWithSaved(await findDatabase(databaseId), target);
 }
 
 async function testWithSaved(
-  row: ConnectionRow,
+  row: DatabaseRow,
   overrides: Partial<Target>,
 ): Promise<TestConnectionResult> {
   let saved: Target;

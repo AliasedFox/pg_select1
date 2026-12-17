@@ -60,7 +60,7 @@ const FAQS = [
   {
     question: "Is it safe to point at production?",
     answer:
-      "Connections are read-only unless an admin marks one writable. Every query runs in a read-only transaction, with a timeout and a cap on the rows it returns.",
+      "Databases are read-only unless an admin marks one writable. Every query runs in a read-only transaction, with a timeout and a cap on the rows it returns.",
   },
   {
     question: "How are database passwords kept?",

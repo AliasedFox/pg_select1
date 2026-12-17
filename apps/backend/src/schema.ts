@@ -22,7 +22,7 @@ import {
 // with a check constraint, not Postgres enums, so a value is added without `ALTER TYPE`.
 
 /**
- * What a user may do: an admin manages users and connections, an editor also shares saved
+ * What a user may do: an admin manages users and databases, an editor also shares saved
  * queries with everyone, and a viewer saves queries only for themselves.
  */
 const roles = ["admin", "editor", "viewer"] as const;
@@ -30,7 +30,7 @@ const roles = ["admin", "editor", "viewer"] as const;
 /** Light or dark for a user's pages: the system's (the default), or light or dark whatever it says. */
 const themes = ["system", "light", "dark"] as const;
 
-/** How a connection uses TLS, named after libpq's `sslmode`s it behaves like. */
+/** How a database uses TLS, named after libpq's `sslmode`s it behaves like. */
 const sslModes = ["disable", "require", "verify-full"] as const;
 
 /** Who sees a saved query or a dashboard: only the user who saved it, or everyone signed in. */
@@ -48,7 +48,7 @@ const chartKinds = ["bar", "line", "area", "pie"] as const;
 /** What a folder holds: saved queries, or dashboards. */
 const folderKinds = ["query", "dashboard"] as const;
 
-/** What happened to a connection's foreign tables in `pg_select1_fdw`: built, or dropped. */
+/** What happened to a database's foreign tables in `pg_select1_fdw`: built, or dropped. */
 const fdwActions = ["build", "drop"] as const;
 
 // Ids and timestamps are made here rather than by the database, as Better Auth makes its own.
@@ -161,22 +161,22 @@ export const verifications = snakeCase.table(
 /**
  * A target database people explore and alert on. Only admins see the credentials' fields, and
  * the password never leaves the API: it's AES-GCM ciphertext (`src/crypto.ts`). Non-admins can
- * use a connection only once an admin makes it visible.
+ * use a database only once an admin makes it visible.
  *
  * `fdwHostOverride` and `fdwPortOverride` are usually empty: they override `host` and `port` for
  * fdw queries only, when pg_select1's database server, which makes their connections, reaches
  * the target at another address than the API does (`docs/queries.md`).
  */
-export const connections = snakeCase.table(
-  "connections",
+export const databases = snakeCase.table(
+  "databases",
   {
     id: id(),
-    name: text().notNull().unique("connections_name_key"),
+    name: text().notNull().unique("databases_name_key"),
     host: text().notNull(),
     port: integer().notNull(),
     fdwHostOverride: text(),
     fdwPortOverride: integer(),
-    database: text().notNull(),
+    dbname: text().notNull(),
     username: text().notNull(),
     encryptedPassword: text(),
     sslMode: text({ enum: sslModes }).notNull().default("require"),
@@ -184,7 +184,7 @@ export const connections = snakeCase.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  () => [oneOf("connections", "ssl_mode", sslModes)],
+  () => [oneOf("databases", "ssl_mode", sslModes)],
 );
 
 /**
@@ -220,8 +220,8 @@ export const folders = snakeCase.table(
 /**
  * A query someone saved to run again. A private one goes with its owner; a public one stays
  * when its owner is deleted, with no owner (`src/modules/user/service.ts` deletes the private
- * ones first). It runs on its connection, or on every connection at once when `fdw` is set,
- * which takes none (`docs/queries.md`); deleting its connection leaves it with none, to run on
+ * ones first). It runs on its database, or on every database at once when `fdw` is set,
+ * which takes none (`docs/queries.md`); deleting its database leaves it with none, to run on
  * another. Its result is shown as `display` says, and `chartKind` is set only for a chart. It's
  * in a folder of queries of its scope, or at the top without one.
  */
@@ -234,7 +234,7 @@ export const savedQueries = snakeCase.table(
     sql: text().notNull(),
     scope: text({ enum: queryScopes }).notNull().default("private"),
     fdw: boolean().notNull().default(false),
-    connectionId: uuid(),
+    databaseId: uuid(),
     display: text({ enum: queryDisplays }).notNull().default("table"),
     chartKind: text({ enum: chartKinds }),
     folderId: uuid(),
@@ -244,15 +244,15 @@ export const savedQueries = snakeCase.table(
   },
   (t) => [
     index("saved_queries_owner_id_idx").on(t.ownerId),
-    index("saved_queries_connection_id_idx").on(t.connectionId),
+    index("saved_queries_database_id_idx").on(t.databaseId),
     index("saved_queries_folder_id_idx").on(t.folderId),
     references("saved_queries_owner_id_fkey", t.ownerId, users.id, "set null"),
     references("saved_queries_folder_id_fkey", t.folderId, folders.id, "set null"),
-    references("saved_queries_connection_id_fkey", t.connectionId, connections.id, "set null"),
+    references("saved_queries_database_id_fkey", t.databaseId, databases.id, "set null"),
     oneOf("saved_queries", "scope", queryScopes),
     oneOf("saved_queries", "display", queryDisplays),
     oneOf("saved_queries", "chart_kind", chartKinds),
-    check("saved_queries_fdw_no_connection", sql`NOT fdw OR connection_id IS NULL`),
+    check("saved_queries_fdw_no_database", sql`NOT fdw OR database_id IS NULL`),
   ],
 );
 
@@ -322,27 +322,27 @@ export const settings = snakeCase.table(
 );
 
 /**
- * Each time a connection's foreign tables in `pg_select1_fdw` were built or dropped, kept 90
- * days (`docs/queries.md`). Its latest row for a connection says whether they're current: a
- * build from the catalog `hash` and the connection's settings as of `settingsAt`. It keeps the
- * connection's name, so a row outlives its connection.
+ * Each time a database's foreign tables in `pg_select1_fdw` were built or dropped, kept 90
+ * days (`docs/queries.md`). Its latest row for a database says whether they're current: a
+ * build from the catalog `hash` and the database's settings as of `settingsAt`. It keeps the
+ * database's name, so a row outlives its database.
  */
 export const fdwBuilds = snakeCase.table(
   "fdw_builds",
   {
     id: id(),
     action: text({ enum: fdwActions }).notNull(),
-    connectionId: uuid(),
-    connectionName: text().notNull(),
+    databaseId: uuid(),
+    databaseName: text().notNull(),
     hash: text(),
     settingsAt: at(),
     tableCount: integer(),
     createdAt: createdAt(),
   },
   (t) => [
-    index("fdw_builds_connection_name_created_at_idx").on(t.connectionName, t.createdAt),
-    index("fdw_builds_connection_id_idx").on(t.connectionId),
-    references("fdw_builds_connection_id_fkey", t.connectionId, connections.id, "set null"),
+    index("fdw_builds_database_name_created_at_idx").on(t.databaseName, t.createdAt),
+    index("fdw_builds_database_id_idx").on(t.databaseId),
+    references("fdw_builds_database_id_fkey", t.databaseId, databases.id, "set null"),
     oneOf("fdw_builds", "action", fdwActions),
   ],
 );
@@ -353,7 +353,7 @@ export const tables = {
   sessions,
   accounts,
   verifications,
-  connections,
+  databases,
   folders,
   savedQueries,
   dashboards,
@@ -369,7 +369,7 @@ export const relations = defineRelations(tables, (r) => ({
   },
   savedQueries: {
     owner: r.one.users({ from: r.savedQueries.ownerId, to: r.users.id }),
-    connection: r.one.connections({ from: r.savedQueries.connectionId, to: r.connections.id }),
+    database: r.one.databases({ from: r.savedQueries.databaseId, to: r.databases.id }),
   },
   dashboards: {
     owner: r.one.users({ from: r.dashboards.ownerId, to: r.users.id }),

@@ -11,7 +11,8 @@ import {
 import { readEnv } from "./env";
 
 // Its own key, derived from PG_SELECT1_SECRET_KEY, so the one Better Auth signs with never
-// encrypts anything too.
+// encrypts anything too. Its label is from when databases were called connections: changing it
+// would make every saved password unreadable.
 const key = Buffer.from(
   hkdfSync("sha256", readEnv().PG_SELECT1_SECRET_KEY, "", "pg_select1 connection secrets", 32),
 );
@@ -20,7 +21,7 @@ const key = Buffer.from(
 const VERSION = "v1";
 
 /**
- * Encrypts a connection's password for its row, with AES-256-GCM under a key derived from
+ * Encrypts a database's password for its row, with AES-256-GCM under a key derived from
  * `PG_SELECT1_SECRET_KEY` and a new random IV each time, so the same password never encrypts
  * the same way twice.
  */

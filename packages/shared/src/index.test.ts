@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { connectionName, createConnectionRequest, healthResponse } from "./index";
+import { databaseName, createDatabaseRequest, healthResponse } from "./index";
 
 test("healthResponse accepts a database that's down, with no latency", () => {
   const parsed = healthResponse.safeParse({
@@ -24,13 +24,13 @@ test("healthResponse rejects a status it doesn't know", () => {
   expect(parsed.success).toBe(false);
 });
 
-test("connectionName accepts lowercase names with digits and single underscores", () => {
+test("databaseName accepts lowercase names with digits and single underscores", () => {
   for (const name of ["shop", "crm2", "billing_eu", "a".repeat(40)]) {
-    expect(connectionName.safeParse(name).success).toBe(true);
+    expect(databaseName.safeParse(name).success).toBe(true);
   }
 });
 
-test("connectionName refuses names Postgres or pg_select1 can't use as a prefix", () => {
+test("databaseName refuses names Postgres or pg_select1 can't use as a prefix", () => {
   for (const name of [
     "",
     "Shop",
@@ -41,16 +41,16 @@ test("connectionName refuses names Postgres or pg_select1 can't use as a prefix"
     "pg_shop",
     "a".repeat(41),
   ]) {
-    expect(connectionName.safeParse(name).success).toBe(false);
+    expect(databaseName.safeParse(name).success).toBe(false);
   }
 });
 
-test("a blank password in a new connection is no password", () => {
-  const parsed = createConnectionRequest.parse({
+test("a blank password in a new database is no password", () => {
+  const parsed = createDatabaseRequest.parse({
     name: "shop",
     host: "localhost",
     port: 5432,
-    database: "shop",
+    dbname: "shop",
     username: "reader",
     sslMode: "disable",
     password: "",

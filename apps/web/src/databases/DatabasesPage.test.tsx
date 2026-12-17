@@ -8,8 +8,8 @@ import { viewer } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
-test("lists connections by name with where they are and whether they're visible", async () => {
-  renderApp("/connections");
+test("lists databases by name with where they are and whether they're visible", async () => {
+  renderApp("/databases");
 
   const shop = (await screen.findByText("shop")).closest("tr");
   const billing = screen.getByText("billing").closest("tr");
@@ -19,10 +19,10 @@ test("lists connections by name with where they are and whether they're visible"
   expect(screen.getByRole("button", { name: "Admin" }).getAttribute("aria-current")).toBe("page");
 });
 
-test("adds a connection from a pasted URL, hidden unless made visible", async () => {
+test("adds a database from a pasted URL, hidden unless made visible", async () => {
   let sent: unknown;
   server.use(
-    http.post("/api/connections", async ({ request }) => {
+    http.post("/api/databases", async ({ request }) => {
       sent = await request.json();
       return HttpResponse.json(
         {
@@ -32,7 +32,7 @@ test("adds a connection from a pasted URL, hidden unless made visible", async ()
           port: 6432,
           fdwHostOverride: null,
           fdwPortOverride: null,
-          database: "crm",
+          dbname: "crm",
           username: "reader",
           hasPassword: true,
           sslMode: "require",
@@ -45,16 +45,16 @@ test("adds a connection from a pasted URL, hidden unless made visible", async ()
     }),
   );
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
-  const form = within(await screen.findByRole("form", { name: "Add a connection" }));
+  const form = within(await screen.findByRole("form", { name: "Add a database" }));
   await user.click(form.getByLabelText("Connection URL"));
   await user.paste("postgresql://reader:s3cret@crm.internal:6432/crm?sslmode=require");
 
   expect(form.getByLabelText<HTMLInputElement>("Name").value).toBe("crm");
   expect(form.getByLabelText<HTMLInputElement>("Host").value).toBe("crm.internal");
   expect(form.getByLabelText<HTMLInputElement>("Password").value).toBe("s3cret");
-  await user.click(form.getByRole("button", { name: "Add connection" }));
+  await user.click(form.getByRole("button", { name: "Add database" }));
 
   const row = (await screen.findByText("crm")).closest("tr");
   expect(within(row!).getByText("hidden")).toBeDefined();
@@ -67,7 +67,7 @@ test("adds a connection from a pasted URL, hidden unless made visible", async ()
     port: 6432,
     fdwHostOverride: null,
     fdwPortOverride: null,
-    database: "crm",
+    dbname: "crm",
     username: "reader",
     password: "s3cret",
     sslMode: "require",
@@ -75,27 +75,27 @@ test("adds a connection from a pasted URL, hidden unless made visible", async ()
   });
 });
 
-test("adds a connection visible to everyone", async () => {
+test("adds a database visible to everyone", async () => {
   let sent: unknown;
   server.use(
-    http.post("/api/connections", async ({ request }) => {
+    http.post("/api/databases", async ({ request }) => {
       sent = await request.json();
       return HttpResponse.json({ error: "stop here" }, { status: 400 });
     }),
   );
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
-  const form = within(await screen.findByRole("form", { name: "Add a connection" }));
+  const form = within(await screen.findByRole("form", { name: "Add a database" }));
   await user.type(form.getByLabelText("Name"), "crm");
   await user.type(form.getByLabelText("Host"), "crm.internal");
-  await user.type(form.getByLabelText("Database"), "crm");
+  await user.type(form.getByLabelText("Database name"), "crm");
   await user.type(form.getByLabelText("User"), "reader");
   await user.click(form.getByRole("switch", { name: "Visible to everyone" }));
-  await user.click(form.getByRole("button", { name: "Add connection" }));
+  await user.click(form.getByRole("button", { name: "Add database" }));
 
   expect((await form.findByRole("alert")).textContent).toBe("stop here");
-  // A refused connection stays in the form, to fix and try again.
+  // A refused database stays in the form, to fix and try again.
   expect(form.getByLabelText<HTMLInputElement>("Name").value).toBe("crm");
   expect(sent).toMatchObject({ visible: true });
 });
@@ -103,7 +103,7 @@ test("adds a connection visible to everyone", async () => {
 test("tests the form's settings before saving them", async () => {
   let sent: unknown;
   server.use(
-    http.post("/api/connections/test", async ({ request }) => {
+    http.post("/api/databases/test", async ({ request }) => {
       sent = await request.json();
       return HttpResponse.json({
         ok: false,
@@ -112,7 +112,7 @@ test("tests the form's settings before saving them", async () => {
     }),
   );
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Actions for billing" }));
   await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
@@ -126,13 +126,13 @@ test("tests the form's settings before saving them", async () => {
   expect(sent).toMatchObject({
     host: "billing.internal",
     password: "",
-    connectionId: "0199a1b2-0000-7000-8000-0000000000c1",
+    databaseId: "0199a1b2-0000-7000-8000-0000000000c1",
   });
 });
 
-test("tests a saved connection from its menu", async () => {
+test("tests a saved database from its menu", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Actions for shop" }));
   await user.click(await screen.findByRole("menuitem", { name: "Test connection" }));
@@ -142,9 +142,9 @@ test("tests a saved connection from its menu", async () => {
   );
 });
 
-test("makes a hidden connection visible", async () => {
+test("makes a hidden database visible", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Actions for billing" }));
   await user.click(await screen.findByRole("menuitem", { name: "Make visible" }));
@@ -153,30 +153,30 @@ test("makes a hidden connection visible", async () => {
   expect(await within(row!).findByText("visible")).toBeDefined();
 });
 
-test("deletes a connection after asking", async () => {
+test("deletes a database after asking", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Actions for shop" }));
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
   expect(await screen.findByText("Delete shop?")).toBeDefined();
   await user.click(screen.getByRole("button", { name: "Delete" }));
 
-  await screen.findByRole("form", { name: "Add a connection" });
+  await screen.findByRole("form", { name: "Add a database" });
   expect(screen.queryByText("shop")).toBeNull();
 });
 
 test("isn't there for someone who isn't an admin", async () => {
   server.use(http.get("/api/me", () => HttpResponse.json(viewer)));
-  renderApp("/connections");
+  renderApp("/databases");
 
-  expect(await screen.findByText("Only admins can manage connections.")).toBeDefined();
+  expect(await screen.findByText("Only admins can manage databases.")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
 });
 
-test("edits a connection in a dialog, which closes once it's saved", async () => {
+test("edits a database in a dialog, which closes once it's saved", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Actions for billing" }));
   await user.click(await screen.findByRole("menuitem", { name: "Edit" }));

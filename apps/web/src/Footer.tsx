@@ -15,7 +15,7 @@ const MAIN_LINKS = [
 
 // The pages only admins see, as in the header's Admin menu.
 const ADMIN_LINKS = [
-  { path: "/connections", label: "Connections" },
+  { path: "/databases", label: "Databases" },
   { path: "/users", label: "Users" },
 ];
 

@@ -1,4 +1,4 @@
-import type { Connection } from "@pg_select1/shared";
+import type { Database } from "@pg_select1/shared";
 import { type MouseEvent, useState } from "react";
 
 import {
@@ -20,20 +20,20 @@ import {
 } from "@/components/ui/dialog";
 import { describeError } from "@/lib/api";
 
-import { deleteConnection } from "./api";
-import { ConnectionForm, FormError } from "./ConnectionForm";
+import { deleteDatabase } from "./api";
+import { DatabaseForm, FormError } from "./DatabaseForm";
 
-/** Changes a connection in a dialog, handing the saved one to `onSaved` and closing. */
-export function EditConnectionDialog({
-  connection,
+/** Changes a database in a dialog, handing the saved one to `onSaved` and closing. */
+export function EditDatabaseDialog({
+  database,
   onOpenChange,
   onSaved,
 }: {
-  connection: Connection;
+  database: Database;
   onOpenChange: (open: boolean) => void;
-  onSaved: (connection: Connection) => void;
+  onSaved: (database: Database) => void;
 }) {
-  const title = `Edit ${connection.name}`;
+  const title = `Edit ${database.name}`;
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
@@ -43,8 +43,8 @@ export function EditConnectionDialog({
             Leave the password blank to keep the saved one: nobody can see it again once it's saved.
           </DialogDescription>
         </DialogHeader>
-        <ConnectionForm
-          connection={connection}
+        <DatabaseForm
+          database={database}
           label={title}
           onSaved={(saved) => {
             onSaved(saved);
@@ -56,13 +56,13 @@ export function EditConnectionDialog({
   );
 }
 
-/** Asks before deleting a connection, then hands its id to `onDeleted`. */
-export function DeleteConnectionDialog({
-  connection,
+/** Asks before deleting a database, then hands its id to `onDeleted`. */
+export function DeleteDatabaseDialog({
+  database,
   onOpenChange,
   onDeleted,
 }: {
-  connection: Connection;
+  database: Database;
   onOpenChange: (open: boolean) => void;
   onDeleted: (id: string) => void;
 }) {
@@ -75,8 +75,8 @@ export function DeleteConnectionDialog({
     setBusy(true);
     setError(null);
     try {
-      await deleteConnection(connection.id);
-      onDeleted(connection.id);
+      await deleteDatabase(database.id);
+      onDeleted(database.id);
       onOpenChange(false);
     } catch (failure) {
       setError(describeError(failure));
@@ -89,9 +89,9 @@ export function DeleteConnectionDialog({
     <AlertDialog open onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {connection.name}?</AlertDialogTitle>
+          <AlertDialogTitle>Delete {database.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            pg_select1 forgets where {connection.database} is and its password. The database itself
+            pg_select1 forgets where {database.dbname} is and its password. The database itself
             isn't touched.
           </AlertDialogDescription>
         </AlertDialogHeader>

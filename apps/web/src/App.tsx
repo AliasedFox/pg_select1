@@ -9,9 +9,9 @@ import { SetPasswordPage } from "@/auth/SetPasswordPage";
 import { SignInPage } from "@/auth/SignInPage";
 import { Brand } from "@/Brand";
 import { Loading } from "@/components/Loading";
-import { ConnectionsPage } from "@/connections/ConnectionsPage";
 import { DashboardPage } from "@/dashboards/DashboardPage";
 import { DashboardsPage } from "@/dashboards/DashboardsPage";
+import { DatabasesPage } from "@/databases/DatabasesPage";
 import { ExplorePage } from "@/explore/ExplorePage";
 import { Footer } from "@/Footer";
 import { cn } from "@/lib/utils";
@@ -125,11 +125,11 @@ function SignedInPage({ path, user }: { path: string; user: Me }) {
     }
     return <UsersPage currentUserId={user.id} />;
   }
-  if (path === "/connections") {
+  if (path === "/databases") {
     if (user.role !== "admin") {
-      return <p className="text-sm text-muted-foreground">Only admins can manage connections.</p>;
+      return <p className="text-sm text-muted-foreground">Only admins can manage databases.</p>;
     }
-    return <ConnectionsPage />;
+    return <DatabasesPage />;
   }
   if (path === "/settings") {
     if (user.role !== "admin") {

@@ -40,8 +40,8 @@ function isCurrent(path: string, to: string): boolean {
 // The pages only admins see.
 const ADMIN_MENU: NavMenuItem[] = [
   {
-    path: "/connections",
-    label: "Connections",
+    path: "/databases",
+    label: "Databases",
     description: "The Postgres databases to explore",
     icon: DatabaseIcon,
   },

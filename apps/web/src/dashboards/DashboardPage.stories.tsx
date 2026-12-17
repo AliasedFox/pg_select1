@@ -33,7 +33,7 @@ export const ForAViewer = meta.story({
 export const ShownAsSaved = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.post("/api/explore/connections/:id/query", async ({ request }) => {
+      http.post("/api/explore/databases/:id/query", async ({ request }) => {
         const { sql } = runQueryRequest.parse(await request.json());
         return HttpResponse.json(sql === savedQueries[0]?.sql ? signupRows : queryRows);
       }),
@@ -70,7 +70,7 @@ export const Numbers = meta.story({
         savedQuery: { ...customers, name, display: { type: "number" as const } },
       };
     msw.use(
-      http.post("/api/explore/connections/:id/query", async ({ request }) => {
+      http.post("/api/explore/databases/:id/query", async ({ request }) => {
         const { sql } = runQueryRequest.parse(await request.json());
         return HttpResponse.json(sql === signups?.sql ? signupRows : queryRows);
       }),
@@ -122,7 +122,7 @@ export const WithTitles = meta.story({
 export const Running = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.post("/api/explore/connections/:id/query", async () => {
+      http.post("/api/explore/databases/:id/query", async () => {
         await delay("infinite");
         return HttpResponse.json({});
       }),
@@ -133,7 +133,7 @@ export const Running = meta.story({
 export const QueryFailed = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.post("/api/explore/connections/:id/query", () =>
+      http.post("/api/explore/databases/:id/query", () =>
         HttpResponse.json({ error: 'relation "customers" does not exist' }, { status: 400 }),
       ),
     );

@@ -9,7 +9,7 @@ import { Network, Wait } from "testcontainers";
 import { migrateDatabase } from "../src/migrate";
 
 // postgres_fdw connects to targets from inside pg_select1's database's container, so tests of
-// queries across connections start theirs on this network, under an alias, as `TEST_NETWORK` names.
+// queries across databases start theirs on this network, under an alias, as `TEST_NETWORK` names.
 const network = await new Network().start();
 
 // The default wait also checks the port from inside the container with `docker exec`, which

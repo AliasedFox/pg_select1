@@ -145,7 +145,7 @@ function SavedQueriesTable({
                 </div>
               </TableCell>
               <TableCell className="font-mono text-xs text-muted-foreground">
-                {query.fdw ? "multi-database" : (query.connection?.name ?? "none")}
+                {query.fdw ? "multi-database" : (query.database?.name ?? "none")}
               </TableCell>
               <TableCell>
                 <ShownAs query={query} />

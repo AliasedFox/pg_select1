@@ -7,13 +7,13 @@ import { renderApp } from "../test/render";
 
 test("goes to the admins' pages from the Admin menu", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await user.click(await screen.findByRole("button", { name: "Admin" }));
   const menu = await screen.findByRole("menu");
   expect(
     within(menu)
-      .getByRole("menuitem", { name: /Connections/ })
+      .getByRole("menuitem", { name: /Databases/ })
       .getAttribute("aria-current"),
   ).toBe("page");
 

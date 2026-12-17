@@ -57,7 +57,7 @@ export function MultiDatabaseList({
             {open && (
               <div className="pl-3">
                 <TableList
-                  connection={database.name}
+                  database={database.name}
                   tables={database.tables}
                   functions={[]}
                   prefix={database.name}
@@ -79,9 +79,9 @@ export function MultiDatabaseList({
         <section aria-label="Not included" className="grid gap-2 border-t pt-3">
           <h3 className="px-1 text-xs font-medium text-muted-foreground">Not included</h3>
           <ul className="grid gap-2">
-            {overview.leftOut.map((c) => (
-              <li key={c.id} className="px-1 text-xs text-muted-foreground">
-                <span className="font-mono text-foreground">{c.name}</span>: {c.reason}
+            {overview.leftOut.map((d) => (
+              <li key={d.id} className="px-1 text-xs text-muted-foreground">
+                <span className="font-mono text-foreground">{d.name}</span>: {d.reason}
               </li>
             ))}
           </ul>
