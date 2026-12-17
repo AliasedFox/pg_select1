@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 
-import { connection, errorResponse, fdwOverview, queryResult } from "@pg_select1/shared";
+import { database, errorResponse, fdwOverview, queryResult } from "@pg_select1/shared";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { Wait } from "testcontainers";
@@ -40,11 +40,11 @@ await shopSuperuser.query(`
 `);
 await shopSuperuser.end();
 
-async function seed(database: string, sql: string): Promise<void> {
+async function seed(dbname: string, sql: string): Promise<void> {
   const client = new Client({
     host: targets.getHost(),
     port: targets.getMappedPort(5432),
-    database,
+    database: dbname,
     user: "reader",
     password,
   });
@@ -70,17 +70,17 @@ await seed(
 
 const admin = await signedInAs("admin");
 
-async function addConnection(database: string, overrides: Record<string, unknown> = {}) {
-  const res = await request("/api/connections", {
+async function addDatabase(dbname: string, overrides: Record<string, unknown> = {}) {
+  const res = await request("/api/databases", {
     method: "POST",
     headers: { cookie: admin.cookie },
     body: JSON.stringify({
-      name: `${database}_${crypto.randomUUID().slice(0, 8)}`,
+      name: `${dbname}_${crypto.randomUUID().slice(0, 8)}`,
       host: targets.getHost(),
       port: targets.getMappedPort(5432),
       fdwHostOverride: "targets",
       fdwPortOverride: 5432,
-      database,
+      dbname,
       username: "reader",
       password,
       sslMode: "disable",
@@ -89,7 +89,7 @@ async function addConnection(database: string, overrides: Record<string, unknown
     }),
   });
   expect(res.status).toBe(201);
-  return connection.parse(await res.json());
+  return database.parse(await res.json());
 }
 
 function run(sql: string, cookie = admin.cookie): Promise<Response> {
@@ -112,10 +112,10 @@ async function failure(sql: string, cookie?: string) {
   return { status: res.status, error: errorResponse.parse(await res.json()).error };
 }
 
-const shop = await addConnection("shop");
-const crm = await addConnection("crm");
+const shop = await addDatabase("shop");
+const crm = await addDatabase("crm");
 
-test("joins tables of every connection, as <connection>__<schema>.<table>", async () => {
+test("joins tables of every database, as <database>__<schema>.<table>", async () => {
   expect(
     await rows(
       `SELECT o.id, c.email, i.amount
@@ -166,20 +166,20 @@ test("can't read the passwords in the user mappings, or write", async () => {
   expect(error).toContain("read-only transaction");
 });
 
-test("leaves out hidden connections, even after an admin's fdw query", async () => {
-  const hidden = await addConnection("crm", { visible: false });
+test("leaves out hidden databases, even after an admin's fdw query", async () => {
+  const hidden = await addDatabase("crm", { visible: false });
   const viewer = await signedInAs("viewer");
   const sql = `SELECT * FROM ${hidden.name}__public.customers`;
 
-  // An admin's query first, which once built every connection the admin can explore.
+  // An admin's query first, which once built every database the admin can explore.
   expect((await failure(sql)).error).toContain("does not exist");
   const { status, error } = await failure(sql, viewer.cookie);
   expect(status).toBe(502);
   expect(error).toContain("does not exist");
 });
 
-test("drops what the fdw database has for a connection that's gone", async () => {
-  // As a build that commits after its connection is deleted would leave it.
+test("drops what the fdw database has for a database that's gone", async () => {
+  // As a build that commits after its database is deleted would leave it.
   const fdwDatabase = new URL(process.env.DATABASE_URL ?? "");
   fdwDatabase.pathname = "/pg_select1_fdw";
   async function inFdw(sql: string): Promise<number> {
@@ -199,11 +199,11 @@ test("drops what the fdw database has for a connection that's gone", async () =>
   expect(await inFdw("SELECT FROM pg_namespace WHERE nspname = 'gone__public'")).toBe(0);
 });
 
-test("drops a connection's foreign tables when it's renamed", async () => {
-  const renamed = await addConnection("crm");
+test("drops a database's foreign tables when it's renamed", async () => {
+  const renamed = await addDatabase("crm");
   await rows(`SELECT count(*) FROM ${renamed.name}__public.customers`);
 
-  await request(`/api/connections/${renamed.id}`, {
+  await request(`/api/databases/${renamed.id}`, {
     method: "PATCH",
     headers: { cookie: admin.cookie },
     body: JSON.stringify({ name: `${renamed.name}x` }),
@@ -214,7 +214,7 @@ test("drops a connection's foreign tables when it's renamed", async () => {
   expect(await rows(`SELECT count(*) FROM ${renamed.name}x__public.customers`)).toEqual([["2"]]);
 });
 
-test("builds a connection's foreign tables again only when its tables change", async () => {
+test("builds a database's foreign tables again only when its tables change", async () => {
   // A foreign table's oid stays the same until it's dropped and created again.
   const fdwDatabase = new URL(process.env.DATABASE_URL ?? "");
   fdwDatabase.pathname = "/pg_select1_fdw";
@@ -242,29 +242,29 @@ test("builds a connection's foreign tables again only when its tables change", a
 });
 
 test("logs each build and drop in fdw_builds", async () => {
-  const logged = await addConnection("crm");
+  const logged = await addDatabase("crm");
   await rows(`SELECT count(*) FROM ${logged.name}__public.customers`);
   await rows(`SELECT count(*) FROM ${logged.name}__public.customers`);
-  await request(`/api/connections/${logged.id}`, {
+  await request(`/api/databases/${logged.id}`, {
     method: "DELETE",
     headers: { cookie: admin.cookie },
   });
 
   const log = await db.query.fdwBuilds.findMany({
-    columns: { action: true, connectionId: true, tableCount: true },
-    where: { connectionName: logged.name },
+    columns: { action: true, databaseId: true, tableCount: true },
+    where: { databaseName: logged.name },
     orderBy: { createdAt: "asc" },
   });
-  // Built once, though queried twice, and dropped with the connection, whose id is gone with it.
+  // Built once, though queried twice, and dropped with the database, whose id is gone with it.
   expect(log).toEqual([
-    { action: "build", connectionId: null, tableCount: 1 },
-    { action: "drop", connectionId: null, tableCount: null },
+    { action: "build", databaseId: null, tableCount: 1 },
+    { action: "drop", databaseId: null, tableCount: null },
   ]);
 });
 
 test("says which databases it reads, with their tables, and which it leaves out and why", async () => {
-  const hidden = await addConnection("crm", { visible: false });
-  const passwordless = await addConnection("crm", { password: "" });
+  const hidden = await addDatabase("crm", { visible: false });
+  const passwordless = await addDatabase("crm", { password: "" });
   const viewer = await signedInAs("viewer");
   async function overview(cookie: string) {
     const res = await request("/api/explore/fdw", { headers: { cookie } });
@@ -294,6 +294,6 @@ test("says which databases it reads, with their tables, and which it leaves out 
 
   // Hidden ones aren't for a viewer to know of.
   const forViewer = await overview(viewer.cookie);
-  expect(forViewer.leftOut.map((c) => c.id)).not.toContain(hidden.id);
-  expect(forViewer.leftOut.map((c) => c.id)).toContain(passwordless.id);
+  expect(forViewer.leftOut.map((d) => d.id)).not.toContain(hidden.id);
+  expect(forViewer.leftOut.map((d) => d.id)).toContain(passwordless.id);
 });

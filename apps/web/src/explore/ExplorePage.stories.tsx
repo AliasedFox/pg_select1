@@ -29,9 +29,9 @@ const meta = preview.meta({
 export const Default = meta.story();
 
 // Only shop to explore, so it's picked already and its tables are listed.
-const oneDatabase = http.get("/api/explore/connections", () =>
+const oneDatabase = http.get("/api/explore/databases", () =>
   HttpResponse.json({
-    connections: [{ id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" }],
+    databases: [{ id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" }],
   }),
 );
 
@@ -52,7 +52,7 @@ export const OnWindows = meta.story({
 export const SlowQuery = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.post("/api/explore/connections/:id/query", async () => {
+      http.post("/api/explore/databases/:id/query", async () => {
         await delay("infinite");
         return HttpResponse.json({});
       }),
@@ -63,7 +63,7 @@ export const SlowQuery = meta.story({
 export const FailingQuery = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.post("/api/explore/connections/:id/query", () =>
+      http.post("/api/explore/databases/:id/query", () =>
         HttpResponse.json({ error: 'syntax error at or near "selec"' }, { status: 502 }),
       ),
     );
@@ -85,7 +85,7 @@ function withAddress(search: Record<string, string>) {
 }
 
 export const SavedQueryOpen = meta.story({
-  beforeEach: withAddress({ connection: "shop", query: savedQueries[0]?.id ?? "" }),
+  beforeEach: withAddress({ database: "shop", query: savedQueries[0]?.id ?? "" }),
 });
 
 // Someone else's public query, for a viewer: it can only be saved as their own.
@@ -97,7 +97,7 @@ export const SavedQueryReadOnly = meta.story({
         HttpResponse.json({ ...savedQueries[0], canEdit: false }),
       ),
     );
-    return withAddress({ connection: "shop", query: savedQueries[0]?.id ?? "" })();
+    return withAddress({ database: "shop", query: savedQueries[0]?.id ?? "" })();
   },
 });
 
@@ -145,14 +145,14 @@ export const MultiDatabaseOff = meta.story({
 
 export const NoDatabases = meta.story({
   beforeEach({ msw }) {
-    msw.use(http.get("/api/explore/connections", () => HttpResponse.json({ connections: [] })));
+    msw.use(http.get("/api/explore/databases", () => HttpResponse.json({ databases: [] })));
   },
 });
 
 export const NoDatabasesForAViewer = meta.story({
   args: { user: viewer },
   beforeEach({ msw }) {
-    msw.use(http.get("/api/explore/connections", () => HttpResponse.json({ connections: [] })));
+    msw.use(http.get("/api/explore/databases", () => HttpResponse.json({ databases: [] })));
   },
 });
 
@@ -161,7 +161,7 @@ export const NoDatabasesForAViewer = meta.story({
 export const Structure = meta.story({
   render: () => (
     <TableStructureDialog
-      connectionId="0199a1b2-0000-7000-8000-0000000000c2"
+      databaseId="0199a1b2-0000-7000-8000-0000000000c2"
       table={{ schema: "public", name: "customers", kind: "table" }}
       onOpenChange={() => undefined}
     />
@@ -172,7 +172,7 @@ export const Structure = meta.story({
 export const StructureOfAView = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.get("/api/explore/connections/:id/structure", () =>
+      http.get("/api/explore/databases/:id/structure", () =>
         HttpResponse.json({
           ...customerStructure,
           schema: "reporting",
@@ -221,7 +221,7 @@ export const StructureOfAView = meta.story({
   },
   render: () => (
     <TableStructureDialog
-      connectionId="0199a1b2-0000-7000-8000-0000000000c2"
+      databaseId="0199a1b2-0000-7000-8000-0000000000c2"
       table={{ schema: "reporting", name: "daily_sales", kind: "materialized view" }}
       onOpenChange={() => undefined}
     />
@@ -272,7 +272,7 @@ export const ManyRows = meta.story({
   beforeEach({ msw }) {
     msw.use(
       oneDatabase,
-      http.post("/api/explore/connections/:id/query", async ({ request }) => {
+      http.post("/api/explore/databases/:id/query", async ({ request }) => {
         const { offset = 0 } = runQueryRequest.parse(await request.json());
         if (offset > 0) await delay(500);
         const count = Math.min(200, CUSTOMERS - offset);

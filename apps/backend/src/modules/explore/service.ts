@@ -12,7 +12,7 @@ import Cursor from "pg-cursor";
 import type { SessionUser } from "../../auth";
 import { HttpError } from "../../endpoint";
 import { ConnectError, type PooledTarget, withTarget } from "../../targets";
-import { describeConnectError, explorableTarget } from "../connection/service";
+import { describeConnectError, explorableTarget } from "../database/service";
 
 /** The most rows a table's page or a query's page shows; the rest aren't read. */
 export const ROW_CAP = 200;
@@ -36,7 +36,7 @@ export const relkinds = Object.keys(kinds);
 const asText = { getTypeParser: () => (value: string) => value };
 
 /**
- * Runs `work` on a connection's database, in a `READ ONLY` transaction with a statement timeout
+ * Runs `work` on a database, in a `READ ONLY` transaction with a statement timeout
  * that is rolled back after, whatever `work` sends, for work nobody is waiting on, like a
  * background job's. {@link readTarget} says what went wrong in words for someone who is.
  *
@@ -44,10 +44,10 @@ const asText = { getTypeParser: () => (value: string) => value };
  *   a statement fails.
  */
 export function readOnly<T>(
-  connection: PooledTarget,
+  database: PooledTarget,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  return withTarget(connection, async (client) => {
+  return withTarget(database, async (client) => {
     await client.query("BEGIN READ ONLY");
     await client.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
     const answer = await work(client);
@@ -64,12 +64,12 @@ export function readOnly<T>(
  *   {@link STATEMENT_TIMEOUT_MS}.
  */
 export async function readTarget<T>(
-  connection: PooledTarget,
+  database: PooledTarget,
   user: SessionUser,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   try {
-    return await readOnly(connection, work);
+    return await readOnly(database, work);
   } catch (error) {
     throw asHttpError(error, user);
   }
@@ -85,8 +85,8 @@ export function asHttpError(error: unknown, user: SessionUser): unknown {
     return new HttpError(
       502,
       user.role === "admin"
-        ? describeConnectError(error.cause, error.connection.target)
-        : `${error.connection.name} can't be reached right now. An admin can test its connection.`,
+        ? describeConnectError(error.cause, error.database.target)
+        : `${error.database.name} can't be reached right now. An admin can test its connection.`,
     );
   }
   // 57014 is query_canceled, which the statement timeout raises.
@@ -103,7 +103,7 @@ export function asHttpError(error: unknown, user: SessionUser): unknown {
 
 /**
  * Answers the tables, views, materialized views, partitioned and foreign tables in a
- * connection's database, outside Postgres's own schemas, by schema then name, and its functions
+ * database, outside Postgres's own schemas, by schema then name, and its functions
  * the same way, on a client already in a transaction on it. Partitions are left out, since their
  * parent holds their rows, and so are the functions of extensions, which can be hundreds
  * (PostGIS's) and aren't the database's own. Aggregates, window functions and procedures aren't
@@ -149,18 +149,18 @@ export async function readTableList(client: PoolClient): Promise<TargetTableList
  * `CREATE OR REPLACE FUNCTION` statement `pg_get_functiondef` writes, telling overloads apart by
  * their `args`, as {@link readTableList} writes them.
  *
- * @throws {HttpError} a 404 when `user` can't explore the connection or there's no such
+ * @throws {HttpError} a 404 when `user` can't explore the database or there's no such
  *   function, and as {@link readTarget}.
  */
 export async function defineFunction(
-  connectionId: string,
+  databaseId: string,
   schema: string,
   name: string,
   args: string,
   user: SessionUser,
 ): Promise<{ definition: string }> {
-  const connection = await explorableTarget(connectionId, user);
-  return readTarget(connection, user, async (client) => {
+  const database = await explorableTarget(databaseId, user);
+  return readTarget(database, user, async (client) => {
     const { rows } = await client.query<{ definition: string }>(
       `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition
          FROM pg_catalog.pg_proc p
@@ -197,17 +197,17 @@ async function findTable(
  * Answers a table's columns, with their types, and up to {@link ROW_CAP} of its rows, in no
  * particular order, each value as Postgres prints it.
  *
- * @throws {HttpError} a 404 when `user` can't explore the connection or there's no such table,
+ * @throws {HttpError} a 404 when `user` can't explore the database or there's no such table,
  *   and as {@link readTarget}.
  */
 export async function readTable(
-  connectionId: string,
+  databaseId: string,
   schema: string,
   table: string,
   user: SessionUser,
 ): Promise<TableRows> {
-  const connection = await explorableTarget(connectionId, user);
-  return readTarget(connection, user, async (client) => {
+  const database = await explorableTarget(databaseId, user);
+  return readTarget(database, user, async (client) => {
     const { oid } = await findTable(client, schema, table);
     const columns = await client.query<ResultColumn>(
       `SELECT attname AS name, pg_catalog.format_type(atttypid, atttypmod) AS type
@@ -243,21 +243,21 @@ const constraintTypes: Record<string, TableStructure["constraints"][number]["typ
 };
 
 /**
- * Answers how one of a connection's tables is made: its columns, the primary key's first and the
+ * Answers how one of a database's tables is made: its columns, the primary key's first and the
  * others by name, its constraints, indexes, triggers and the foreign keys that refer to it, a
  * view's definition and a partitioned table's partitions, as Postgres's catalog has them.
  *
- * @throws {HttpError} a 404 when `user` can't explore the connection or there's no such table,
+ * @throws {HttpError} a 404 when `user` can't explore the database or there's no such table,
  *   and as {@link readTarget}.
  */
 export async function describeTable(
-  connectionId: string,
+  databaseId: string,
   schema: string,
   table: string,
   user: SessionUser,
 ): Promise<TableStructure> {
-  const connection = await explorableTarget(connectionId, user);
-  return readTarget(connection, user, async (client) => {
+  const database = await explorableTarget(databaseId, user);
+  return readTarget(database, user, async (client) => {
     const { oid, relkind } = await findTable(client, schema, table);
     const about = await client.query<{
       comment: string | null;
@@ -433,25 +433,25 @@ async function readCursor(
 }
 
 /**
- * Runs one SQL statement on a connection's database, in a `READ ONLY` transaction that's rolled
+ * Runs one SQL statement on a database, in a `READ ONLY` transaction that's rolled
  * back after, and answers the columns it returns, with their types, and up to {@link ROW_CAP} of
  * its rows after the first `offset`, each value as Postgres prints it. A page past the first runs
  * the statement again, so its rows follow the last page's only when the statement orders them
  * and the data hasn't changed. Nothing stops it early: it runs until it ends or reaches
  * {@link STATEMENT_TIMEOUT_MS}.
  *
- * @throws {HttpError} a 404 when `user` can't explore the connection, a 400 for SQL of several
+ * @throws {HttpError} a 404 when `user` can't explore the database, a 400 for SQL of several
  *   statements, a 502 when the database refuses the statement, saying why, and as
  *   {@link readTarget}.
  */
 export async function runQuery(
-  connectionId: string,
+  databaseId: string,
   sql: string,
   user: SessionUser,
   offset = 0,
 ): Promise<QueryResult> {
-  const connection = await explorableTarget(connectionId, user);
-  return readTarget(connection, user, async (client) => {
+  const database = await explorableTarget(databaseId, user);
+  return readTarget(database, user, async (client) => {
     // A scan of a big table can start where another one running is, so the same statement would
     // answer its rows in another order each time. Off, a page's rows follow the last page's more
     // often for a statement that doesn't order them.

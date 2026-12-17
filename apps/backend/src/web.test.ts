@@ -30,7 +30,7 @@ test("serves the build's files, caching only what's under /assets/ for good", as
 });
 
 test("answers index.html for any page a browser asks for, since the app routes itself", async () => {
-  const res = await get("/explore/some-connection", { headers: { accept: "text/html,*/*;q=0.8" } });
+  const res = await get("/explore/some-database", { headers: { accept: "text/html,*/*;q=0.8" } });
 
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toStartWith("text/html");

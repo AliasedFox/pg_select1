@@ -110,7 +110,7 @@ describe("migrateDatabase", () => {
       c.query<{ name: string }>("SELECT name FROM drizzle.__drizzle_migrations"),
     );
     expect(applied.rows).toHaveLength(migrationNames.length);
-    expect(await namesOf(url)).toContain("saved_queries_fdw_no_connection");
+    expect(await namesOf(url)).toContain("saved_queries_fdw_no_database");
   });
 
   test("takes over a database Prisma migrated, keeping its rows", async () => {

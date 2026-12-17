@@ -239,21 +239,21 @@ function Structure({ structure }: { structure: TableStructure }) {
 }
 
 /**
- * Shows how one of a connection's tables is made, loaded from its database as it opens: its
+ * Shows how one of a database's tables is made, loaded as it opens: its
  * columns, with the primary key's marked, then the constraints, indexes and triggers its kind
  * can have, the foreign keys that refer to it, a partitioned table's partitions and a view's
  * definition.
  */
 export function TableStructureDialog({
-  connectionId,
+  databaseId,
   table,
   onOpenChange,
 }: {
-  connectionId: string;
+  databaseId: string;
   table: TargetTable;
   onOpenChange: (open: boolean) => void;
 }) {
-  const load = useMemo(() => () => fetchStructure(connectionId, table), [connectionId, table]);
+  const load = useMemo(() => () => fetchStructure(databaseId, table), [databaseId, table]);
   const structure = useLoaded(load);
   return (
     <Dialog open onOpenChange={onOpenChange}>

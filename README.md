@@ -34,10 +34,10 @@ without wiring up a full BI stack. pg_select1 aims to be one tool for both.
 - Connect to one or more PostgreSQL databases
 - Browse schemas, tables, columns, indexes, and constraints
 - Run ad-hoc SQL with a proper editor and inspect results
-- Query across databases: add a second connection to a query, and
+- Query across databases: add a second database to a query, and
   `select ... from orders join crm.customers ...` just works
 - Save, name, and re-run queries
-- Read-only mode and safe defaults for production connections
+- Read-only mode and safe defaults for production databases
 
 ### Alerts (mostly production)
 
@@ -51,22 +51,22 @@ without wiring up a full BI stack. pg_select1 aims to be one tool for both.
 
 ## How it works
 
-pg_select1 keeps its users, connections, saved queries and alerts in a Postgres
-database of its own. Every query names the connections it reads:
+pg_select1 keeps its users, databases, saved queries and alerts in a Postgres
+database of its own. Every query names the databases it reads:
 
-- **One connection**: pg_select1 runs the query directly on that database, so
+- **One database**: pg_select1 runs the query directly on that database, so
   the SQL you'd write against the database itself works as it is.
 - **Two or more**: the query runs in pg_select1's database, where the
   [postgres_fdw](https://www.postgresql.org/docs/current/postgres-fdw.html)
-  extension makes each connection's tables foreign tables in a schema named
+  extension makes each database's tables foreign tables in a schema named
   after it. Each database filters its own rows, and pg_select1's database
   joins them.
 
 postgres_fdw is optional. Most Postgres hosts have it. Where pg_select1's
 database doesn't (Render's managed Postgres, Heroku's Essential plans), queries
-across connections are off and everything else works.
+across databases are off and everything else works.
 
-Queries are read-only unless a connection is marked writable, with a timeout and
+Queries are read-only unless a database is marked writable, with a timeout and
 a row cap. [docs/queries.md](docs/queries.md) has the details.
 
 ## Use cases
@@ -88,7 +88,7 @@ a row cap. [docs/queries.md](docs/queries.md) has the details.
 
 ## Getting started
 
-There's nothing to use yet beyond signing in and managing users and connections,
+There's nothing to use yet beyond signing in and managing users and databases,
 but the project runs. You need [Bun](https://bun.sh) 1.3 or later and Docker.
 
 ```sh
@@ -129,7 +129,7 @@ format check and tests.
 pg_select1 is an [MCP](https://modelcontextprotocol.io) server at `/api/mcp`,
 so Claude Code, Cursor and other MCP clients can use it as you. Its tools see
 what you see in the web app, and change only what you could change there:
-`list_connections`; `list_schemas`, `list_tables`, `describe_table` and
+`list_databases`; `list_schemas`, `list_tables`, `describe_table` and
 `check_fdw`, to write SQL on what's there; `list_dashboards`, `get_dashboard`,
 `create_dashboard`, `update_dashboard` and `delete_dashboard`;
 `list_folders`, `create_folder`, `update_folder` and `delete_folder`, to sort

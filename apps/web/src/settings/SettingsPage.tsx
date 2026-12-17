@@ -46,7 +46,7 @@ function everyLabel(minutes: number): string {
 
 /**
  * pg_select1's settings, for an admin to change: for now how often the API reads every
- * connection's tables, columns and functions again, for the SQL editor to complete.
+ * database's tables, columns and functions again, for the SQL editor to complete.
  */
 export function SettingsPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -114,7 +114,7 @@ export function CatalogSetting({
     <ChoiceSetting
       id="catalog-refresh"
       title="SQL completion"
-      description="The SQL editor completes each connection's tables, columns and functions from a catalog pg_select1 reads from every database as it starts, and then on this schedule. A connection added or changed completes only keywords until the next read."
+      description="The SQL editor completes each database's tables, columns and functions from a catalog pg_select1 reads from every database as it starts, and then on this schedule. A database added or changed completes only keywords until the next read."
       label="Read the catalog"
       hint="More often keeps completion closer to the databases, and asks more of them."
       choices={CATALOG_REFRESH_MINUTES.map((minutes) => ({

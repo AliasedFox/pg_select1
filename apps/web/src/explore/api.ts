@@ -1,6 +1,6 @@
 import {
-  type ExplorableConnection,
-  explorableConnectionList,
+  type ExplorableDatabase,
+  explorableDatabaseList,
   type FdwOverview,
   fdwOverview,
   functionDefinition,
@@ -20,65 +20,61 @@ import { callApi } from "@/lib/api";
 
 import { MULTI_DATABASE } from "./DatabaseSelect";
 
-/** Asks the API for the connections the signed-in user can explore, by name. */
-export async function fetchExplorableConnections(): Promise<ExplorableConnection[]> {
-  const { connections } = await callApi(
-    "GET",
-    "/api/explore/connections",
-    explorableConnectionList,
-  );
-  return connections;
+/** Asks the API for the databases the signed-in user can explore, by name. */
+export async function fetchExplorableDatabases(): Promise<ExplorableDatabase[]> {
+  const { databases } = await callApi("GET", "/api/explore/databases", explorableDatabaseList);
+  return databases;
 }
 
 /**
- * Asks the API for the tables, views and functions in a connection's database, by schema then
+ * Asks the API for the tables, views and functions in a database, by schema then
  * name.
  */
-export function fetchTables(connectionId: string): Promise<TargetTableList> {
-  return callApi("GET", `/api/explore/connections/${connectionId}/tables`, targetTableList);
+export function fetchTables(databaseId: string): Promise<TargetTableList> {
+  return callApi("GET", `/api/explore/databases/${databaseId}/tables`, targetTableList);
 }
 
 /**
- * Asks the API for a connection's tables, each with its columns, and its functions, as the API
+ * Asks the API for a database's tables, each with its columns, and its functions, as the API
  * keeps them in memory for the SQL editor to complete, read again as often as the settings say.
  */
-export function fetchCatalog(connectionId: string): Promise<TargetCatalog> {
-  return callApi("GET", `/api/explore/connections/${connectionId}/catalog`, targetCatalog);
+export function fetchCatalog(databaseId: string): Promise<TargetCatalog> {
+  return callApi("GET", `/api/explore/databases/${databaseId}/catalog`, targetCatalog);
 }
 
 /** Asks the API for a function's definition, as a `CREATE OR REPLACE FUNCTION` statement. */
 export async function fetchFunctionDefinition(
-  connectionId: string,
+  databaseId: string,
   fn: TargetFunction,
 ): Promise<string> {
   const query = new URLSearchParams({ schema: fn.schema, name: fn.name, arguments: fn.arguments });
   const { definition } = await callApi(
     "GET",
-    `/api/explore/connections/${connectionId}/function?${query.toString()}`,
+    `/api/explore/databases/${databaseId}/function?${query.toString()}`,
     functionDefinition,
   );
   return definition;
 }
 
 /**
- * Asks the API how one of a connection's tables is made: its columns, constraints, indexes,
+ * Asks the API how one of a database's tables is made: its columns, constraints, indexes,
  * triggers and the like, as the database's catalog has them.
  */
-export function fetchStructure(connectionId: string, table: TargetTable): Promise<TableStructure> {
+export function fetchStructure(databaseId: string, table: TargetTable): Promise<TableStructure> {
   const query = new URLSearchParams({ schema: table.schema, table: table.name });
   return callApi(
     "GET",
-    `/api/explore/connections/${connectionId}/structure?${query.toString()}`,
+    `/api/explore/databases/${databaseId}/structure?${query.toString()}`,
     tableStructure,
   );
 }
 
 /**
- * Asks the API to run one SQL statement on a connection's database, read-only, and answers its
+ * Asks the API to run one SQL statement on a database, read-only, and answers its
  * columns and a page of its rows, up to the API's row cap, after the first `offset`.
  */
-export function runQuery(connectionId: string, sql: string, offset = 0): Promise<QueryResult> {
-  return callApi("POST", `/api/explore/connections/${connectionId}/query`, queryResult, {
+export function runQuery(databaseId: string, sql: string, offset = 0): Promise<QueryResult> {
+  return callApi("POST", `/api/explore/databases/${databaseId}/query`, queryResult, {
     sql,
     ...(offset > 0 && { offset }),
   });
@@ -93,8 +89,8 @@ export function fetchFdwOverview(): Promise<FdwOverview> {
 }
 
 /**
- * Asks the API to run one SQL statement on every connection at once, through postgres_fdw, with
- * each table written as `<connection>__<schema>.<table>`, and answers as {@link runQuery}.
+ * Asks the API to run one SQL statement on every database at once, through postgres_fdw, with
+ * each table written as `<database>__<schema>.<table>`, and answers as {@link runQuery}.
  */
 export function runFdwQuery(sql: string, offset = 0): Promise<QueryResult> {
   return callApi("POST", "/api/explore/fdw-query", queryResult, {
@@ -104,7 +100,7 @@ export function runFdwQuery(sql: string, offset = 0): Promise<QueryResult> {
 }
 
 /**
- * Runs a page of one SQL statement where `on` says: on a connection, by its id, with
+ * Runs a page of one SQL statement where `on` says: on a database, by its id, with
  * {@link runQuery}, or on every one at once for {@link MULTI_DATABASE}, with {@link runFdwQuery}.
  */
 export function runOn(on: string, sql: string, offset = 0): Promise<QueryResult> {

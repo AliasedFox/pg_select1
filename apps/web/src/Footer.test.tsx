@@ -10,7 +10,7 @@ import { server } from "../test/server";
 
 test("goes to the admins' pages from the footer", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   const footer = await screen.findByRole("navigation", { name: "Footer" });
   await user.click(within(footer).getByRole("link", { name: "Users" }));
@@ -46,7 +46,7 @@ test("shows someone who isn't an admin their profile and the project's links", a
 
   await screen.findByRole("heading", { name: "Explore" });
   const footer = screen.getByRole("navigation", { name: "Footer" });
-  expect(within(footer).queryByRole("link", { name: "Connections" })).toBeNull();
+  expect(within(footer).queryByRole("link", { name: "Databases" })).toBeNull();
   expect(within(footer).getByRole("link", { name: "Your profile" })).toBeDefined();
   expect(within(footer).getByRole("link", { name: "Source on GitHub" }).getAttribute("href")).toBe(
     "https://github.com/AliasedFox/pg_select1",

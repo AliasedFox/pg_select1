@@ -27,7 +27,7 @@ const LOG_DAYS = 90;
 /** How long an fdw query may take before Postgres cancels it, there and on the targets. */
 export const FDW_STATEMENT_TIMEOUT_MS = 30_000;
 
-/** A connection to query with fdw: its pool's settings, and where pg_select1's database server reaches it. */
+/** A database to query with fdw: its pool's settings, and where pg_select1's database server reaches it. */
 export interface FdwTarget extends PooledTarget {
   fdwAddress: { host: string; port: number };
 }
@@ -171,13 +171,13 @@ export async function checkFdw(): Promise<FdwStatus> {
   return answer;
 }
 
-// Waits for, then holds until the transaction ends, the one lock on a connection's objects in the
+// Waits for, then holds until the transaction ends, the one lock on a database's objects in the
 // fdw database, so a build and a drop of them never overlap, also across processes.
-async function lockConnection(client: PoolClient, name: string): Promise<void> {
+async function lockDatabase(client: PoolClient, name: string): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`fdw ${name}`]);
 }
 
-// Drops a connection's foreign server, with its user mapping and foreign tables, and its schemas,
+// Drops a database's foreign server, with its user mapping and foreign tables, and its schemas,
 // answering whether it had a server to drop.
 async function dropServer(client: PoolClient, name: string): Promise<boolean> {
   const server = await client.query("SELECT FROM pg_catalog.pg_foreign_server WHERE srvname = $1", [
@@ -193,8 +193,8 @@ async function dropServer(client: PoolClient, name: string): Promise<boolean> {
 }
 
 /**
- * Makes sure the fdw database has a connection's foreign server and its tables as `tables` lists
- * them, `<connection>__<schema>.<table>` each. They're built again unless the connection's latest
+ * Makes sure the fdw database has a database's foreign server and its tables as `tables` lists
+ * them, `<database>__<schema>.<table>` each. They're built again unless the database's latest
  * row in `fdw_builds` is a build from the same catalog `hash` and settings, and its server is
  * there. A build adds a row, after it's committed: the two are in different databases, so a build
  * whose row didn't make it is done again by the next query. A column of a type the fdw database
@@ -209,10 +209,10 @@ export async function ensureForeignTables(
   hash: string,
 ): Promise<void> {
   const built = await inTransaction(async (client) => {
-    await lockConnection(client, target.name);
+    await lockDatabase(client, target.name);
     const latest = await db.query.fdwBuilds.findFirst({
-      columns: { action: true, connectionId: true, hash: true, settingsAt: true },
-      where: { connectionName: target.name },
+      columns: { action: true, databaseId: true, hash: true, settingsAt: true },
+      where: { databaseName: target.name },
       orderBy: { createdAt: "desc" },
     });
     const existing = await client.query(
@@ -221,7 +221,7 @@ export async function ensureForeignTables(
     );
     if (
       latest?.action === "build" &&
-      latest.connectionId === target.id &&
+      latest.databaseId === target.id &&
       latest.hash === hash &&
       latest.settingsAt?.getTime() === target.updatedAt.getTime() &&
       existing.rowCount !== 0
@@ -241,7 +241,7 @@ export async function ensureForeignTables(
     const options: [string, string][] = [
       ["host", target.fdwAddress.host],
       ["port", String(target.fdwAddress.port)],
-      ["dbname", target.target.database],
+      ["dbname", target.target.dbname],
       ["sslmode", target.target.sslMode],
       ["application_name", "pg_select1"],
       ["connect_timeout", "10"],
@@ -283,8 +283,8 @@ export async function ensureForeignTables(
   if (!built) return;
   await db.insert(fdwBuilds).values({
     action: "build",
-    connectionId: target.id,
-    connectionName: target.name,
+    databaseId: target.id,
+    databaseName: target.name,
     hash,
     settingsAt: target.updatedAt,
     tableCount: tables.length,
@@ -294,31 +294,31 @@ export async function ensureForeignTables(
 }
 
 /**
- * Drops what the fdw database has for the connection called `name`, with the user mapping that
+ * Drops what the fdw database has for the database called `name`, with the user mapping that
  * holds its password, as when it's renamed or deleted, and adds a row to `fdw_builds` when there
  * was something to drop. Does nothing where fdw queries are off.
  *
- * @param connectionId the connection's id, for its row, unless it's been deleted.
+ * @param databaseId the database's id, for its row, unless it's been deleted.
  */
-export async function dropForeignTables(name: string, connectionId?: string): Promise<void> {
+export async function dropForeignTables(name: string, databaseId?: string): Promise<void> {
   if (!(await checkFdw()).ok) return;
   // After a build of them that's under way, which would otherwise commit them after this.
   const dropped = await inTransaction(async (client) => {
-    await lockConnection(client, name);
+    await lockDatabase(client, name);
     return dropServer(client, name);
   });
   if (dropped) {
     await db.insert(fdwBuilds).values({
       action: "drop",
-      connectionId: connectionId ?? null,
-      connectionName: name,
+      databaseId: databaseId ?? null,
+      databaseName: name,
     });
   }
 }
 
 /**
  * Drops the foreign tables, with their user mapping and its password, of every foreign server
- * the fdw database has but `keep` doesn't name, as left by a connection deleted, renamed or hidden
+ * the fdw database has but `keep` doesn't name, as left by a database deleted, renamed or hidden
  * while it was being built, or by a drop that failed.
  *
  * @throws as `pg` does when listing or dropping fails.

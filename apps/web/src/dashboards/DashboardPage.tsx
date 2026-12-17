@@ -25,7 +25,7 @@ import { ResultNumber } from "@/components/ResultNumber";
 import { RowsGrid } from "@/components/RowsGrid";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { FormError } from "@/connections/ConnectionForm";
+import { FormError } from "@/databases/DatabaseForm";
 import { runOn } from "@/explore/api";
 import { MULTI_DATABASE } from "@/explore/DatabaseSelect";
 import { describeError } from "@/lib/api";
@@ -103,7 +103,7 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
   return `${rows.length === 1 ? "1 row" : `${rows.length.toLocaleString()} rows`} ${took}`;
 }
 
-// Runs `sql` where `on` says, a connection's id or MULTI_DATABASE, and again whenever `refresh`
+// Runs `sql` where `on` says, a database's id or MULTI_DATABASE, and again whenever `refresh`
 // changes, answering what it answered last, which stays while it runs again, and whether it's
 // running. A run's answer that comes in after it's been run again, or after the page is left,
 // isn't shown; the query itself runs on to its end, or the API's statement timeout.
@@ -237,7 +237,7 @@ function QueryItem({
 }) {
   const on = placeOf(query);
   // Where it runs, under its name: its database's, or every database's.
-  const where = on === MULTI_DATABASE ? "Multi-database" : query.connection?.name;
+  const where = on === MULTI_DATABASE ? "Multi-database" : query.database?.name;
   const { running, answer } = useRun(on, query.sql, refresh);
   const shown = answer?.outcome;
   const isNumber = query.display.type === "number";

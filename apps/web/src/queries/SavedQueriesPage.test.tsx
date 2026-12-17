@@ -112,7 +112,7 @@ test("opens a saved query in the explorer, with its SQL and database", async () 
   await user.click(await screen.findByRole("link", { name: "Daily signups" }));
 
   expect(window.location.pathname).toBe("/explore");
-  expect(window.location.search).toBe(`?connection=shop&query=${daily?.id}`);
+  expect(window.location.search).toBe(`?database=shop&query=${daily?.id}`);
   expect(await screen.findByRole("heading", { name: "Daily signups" })).toBeDefined();
   const editor = screen.getByRole("textbox", { name: "SQL" });
   await waitFor(() => {

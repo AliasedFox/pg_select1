@@ -8,7 +8,7 @@ const admin = await signedInAs("admin");
 
 describe("the API", () => {
   test("a body sent as JSON that isn't answers 400", async () => {
-    const res = await request("/api/connections", {
+    const res = await request("/api/databases", {
       method: "POST",
       body: "{not json",
       headers: { cookie: admin.cookie },

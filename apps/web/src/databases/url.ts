@@ -1,10 +1,10 @@
 import type { SslMode } from "@pg_select1/shared";
 
-/** What a connection URL says about a connection, as a form's fields. */
+/** What a connection URL says about a database, as a form's fields. */
 export interface UrlFields {
   host?: string;
   port?: string;
-  database?: string;
+  dbname?: string;
   username?: string;
   password?: string;
   sslMode?: SslMode;
@@ -37,8 +37,8 @@ export function parseConnectionUrl(text: string): UrlFields | null {
   const host = decodeURIComponent(url.hostname).replace(/^\[(.*)\]$/, "$1");
   if (host) fields.host = host;
   if (url.port) fields.port = url.port;
-  const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
-  if (database) fields.database = database;
+  const dbname = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  if (dbname) fields.dbname = dbname;
   if (url.username) fields.username = decodeURIComponent(url.username);
   if (url.password) fields.password = decodeURIComponent(url.password);
   const sslMode = sslModes[url.searchParams.get("sslmode") ?? ""];
@@ -47,11 +47,11 @@ export function parseConnectionUrl(text: string): UrlFields | null {
 }
 
 /**
- * Suggests a connection name from a database's: lowercase, with anything but letters and digits
- * as `_`, so it follows the rules a name has to (`connectionName` in `@pg_select1/shared`).
+ * Suggests a name for a database from its dbname: lowercase, with anything but letters and digits
+ * as `_`, so it follows the rules a name has to (`databaseName` in `@pg_select1/shared`).
  */
-export function suggestName(database: string): string {
-  return database
+export function suggestName(dbname: string): string {
+  return dbname
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^[^a-z]+/, "")

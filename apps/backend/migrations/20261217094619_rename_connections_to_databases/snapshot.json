@@ -1,0 +1,402 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7d35f02d-66df-4afb-9f29-170f087c0a46",
+  "prevIds": [
+    "5a1ee930-b9ee-4d2e-8fb9-b15e09222bec"
+  ],
+  "footprints": [
+    {
+      "statementType": "rename_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "connections"
+      ],
+      "writes": [
+        "s|tbl|public.connections",
+        "n|tbl|public.connections",
+        "n|rel|public.connections",
+        "n|type|public.connections",
+        "s|tbl|public.databases",
+        "n|tbl|public.databases",
+        "n|rel|public.databases",
+        "n|type|public.databases"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "rename_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "databases",
+        "database"
+      ],
+      "writes": [
+        "s|col|public.databases.database",
+        "n|col|public.databases.database",
+        "s|col|public.databases.dbname",
+        "n|col|public.databases.dbname"
+      ],
+      "reads": [
+        "n|tbl|public.databases",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "rename_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "fdw_builds",
+        "connection_id"
+      ],
+      "writes": [
+        "s|col|public.fdw_builds.connection_id",
+        "n|col|public.fdw_builds.connection_id",
+        "s|col|public.fdw_builds.database_id",
+        "n|col|public.fdw_builds.database_id"
+      ],
+      "reads": [
+        "n|tbl|public.fdw_builds",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "rename_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "fdw_builds",
+        "connection_name"
+      ],
+      "writes": [
+        "s|col|public.fdw_builds.connection_name",
+        "n|col|public.fdw_builds.connection_name",
+        "s|col|public.fdw_builds.database_name",
+        "n|col|public.fdw_builds.database_name"
+      ],
+      "reads": [
+        "n|tbl|public.fdw_builds",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "rename_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "saved_queries",
+        "connection_id"
+      ],
+      "writes": [
+        "s|col|public.saved_queries.connection_id",
+        "n|col|public.saved_queries.connection_id",
+        "s|col|public.saved_queries.database_id",
+        "n|col|public.saved_queries.database_id"
+      ],
+      "reads": [
+        "n|tbl|public.saved_queries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "rename_constraint",
+      "statementTarget": [
+        "table",
+        "public",
+        "databases"
+      ],
+      "writes": [
+        "s|ck|public.databases.connections_ssl_mode_check",
+        "n|ck|public.databases.connections_ssl_mode_check",
+        "n|con|public.databases.connections_ssl_mode_check",
+        "s|ck|public.databases.databases_ssl_mode_check",
+        "n|ck|public.databases.databases_ssl_mode_check",
+        "n|con|public.databases.databases_ssl_mode_check"
+      ],
+      "reads": [
+        "n|tbl|public.databases",
+        "n|sch|public",
+        "e|col|public.databases.ssl_mode"
+      ]
+    },
+    {
+      "statementType": "rename_constraint",
+      "statementTarget": [
+        "table",
+        "public",
+        "saved_queries"
+      ],
+      "writes": [
+        "s|ck|public.saved_queries.saved_queries_fdw_no_connection",
+        "n|ck|public.saved_queries.saved_queries_fdw_no_connection",
+        "n|con|public.saved_queries.saved_queries_fdw_no_connection",
+        "s|ck|public.saved_queries.saved_queries_fdw_no_database",
+        "n|ck|public.saved_queries.saved_queries_fdw_no_database",
+        "n|con|public.saved_queries.saved_queries_fdw_no_database"
+      ],
+      "reads": [
+        "n|tbl|public.saved_queries",
+        "n|sch|public",
+        "e|col|public.saved_queries.fdw",
+        "e|col|public.saved_queries.database_id"
+      ]
+    },
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "fdw_builds",
+        "fdw_builds_connection_name_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.fdw_builds_connection_name_created_at_idx",
+        "n|idx|public.fdw_builds_connection_name_created_at_idx",
+        "n|rel|public.fdw_builds_connection_name_created_at_idx",
+        "s|idx|public.fdw_builds_database_name_created_at_idx",
+        "n|idx|public.fdw_builds_database_name_created_at_idx",
+        "n|rel|public.fdw_builds_database_name_created_at_idx"
+      ],
+      "reads": [
+        "e|tbl|public.fdw_builds",
+        "n|sch|public",
+        "e|col|public.fdw_builds.database_name",
+        "e|col|public.fdw_builds.created_at"
+      ]
+    },
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "fdw_builds",
+        "fdw_builds_connection_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.fdw_builds_connection_id_idx",
+        "n|idx|public.fdw_builds_connection_id_idx",
+        "n|rel|public.fdw_builds_connection_id_idx",
+        "s|idx|public.fdw_builds_database_id_idx",
+        "n|idx|public.fdw_builds_database_id_idx",
+        "n|rel|public.fdw_builds_database_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.fdw_builds",
+        "n|sch|public",
+        "e|col|public.fdw_builds.database_id"
+      ]
+    },
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "saved_queries",
+        "saved_queries_connection_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.saved_queries_connection_id_idx",
+        "n|idx|public.saved_queries_connection_id_idx",
+        "n|rel|public.saved_queries_connection_id_idx",
+        "s|idx|public.saved_queries_database_id_idx",
+        "n|idx|public.saved_queries_database_id_idx",
+        "n|rel|public.saved_queries_database_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.saved_queries",
+        "n|sch|public",
+        "e|col|public.saved_queries.database_id"
+      ]
+    },
+    {
+      "statementType": "rename_constraint",
+      "statementTarget": [
+        "table",
+        "public",
+        "fdw_builds"
+      ],
+      "writes": [
+        "s|fk|public.fdw_builds.fdw_builds_connection_id_fkey",
+        "n|fk|public.fdw_builds.fdw_builds_connection_id_fkey",
+        "n|con|public.fdw_builds.fdw_builds_connection_id_fkey",
+        "s|fk|public.fdw_builds.fdw_builds_database_id_fkey",
+        "n|fk|public.fdw_builds.fdw_builds_database_id_fkey",
+        "n|con|public.fdw_builds.fdw_builds_database_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.fdw_builds",
+        "n|sch|public",
+        "e|col|public.fdw_builds.database_id"
+      ]
+    },
+    {
+      "statementType": "rename_constraint",
+      "statementTarget": [
+        "table",
+        "public",
+        "saved_queries"
+      ],
+      "writes": [
+        "s|fk|public.saved_queries.saved_queries_connection_id_fkey",
+        "n|fk|public.saved_queries.saved_queries_connection_id_fkey",
+        "n|con|public.saved_queries.saved_queries_connection_id_fkey",
+        "s|fk|public.saved_queries.saved_queries_database_id_fkey",
+        "n|fk|public.saved_queries.saved_queries_database_id_fkey",
+        "n|con|public.saved_queries.saved_queries_database_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.saved_queries",
+        "n|sch|public",
+        "e|col|public.saved_queries.database_id"
+      ]
+    },
+    {
+      "statementType": "rename_constraint",
+      "statementTarget": [
+        "table",
+        "public",
+        "databases"
+      ],
+      "writes": [
+        "s|uq|public.databases.connections_name_key",
+        "n|uq|public.databases.connections_name_key",
+        "n|con|public.databases.connections_name_key",
+        "n|rel|public.connections_name_key",
+        "s|uq|public.databases.databases_name_key",
+        "n|uq|public.databases.databases_name_key",
+        "n|con|public.databases.databases_name_key",
+        "n|rel|public.databases_name_key"
+      ],
+      "reads": [
+        "n|tbl|public.databases",
+        "n|sch|public",
+        "e|col|public.databases.name"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "saved_queries"
+      ],
+      "writes": [
+        "s|ck|public.saved_queries.saved_queries_fdw_no_database"
+      ],
+      "reads": [
+        "n|tbl|public.saved_queries",
+        "n|sch|public",
+        "n|col|public.saved_queries.fdw",
+        "n|col|public.saved_queries.database_id",
+        "e|col|public.saved_queries.fdw"
+      ],
+      "sqlHash": "7a6a6a3830011ebc"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "rename",
+      "key": "tables\u0000[\"public\",\"connections\"]",
+      "set": {
+        "name": "databases"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"databases\",\"database\"]",
+      "set": {
+        "name": "dbname"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"fdw_builds\",\"connection_id\"]",
+      "set": {
+        "name": "database_id"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"fdw_builds\",\"connection_name\"]",
+      "set": {
+        "name": "database_name"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"saved_queries\",\"connection_id\"]",
+      "set": {
+        "name": "database_id"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "uniques\u0000[\"public\",\"databases\",\"connections_name_key\"]",
+      "set": {
+        "name": "databases_name_key"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "checks\u0000[\"public\",\"databases\",\"connections_ssl_mode_check\"]",
+      "set": {
+        "name": "databases_ssl_mode_check"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "checks\u0000[\"public\",\"saved_queries\",\"saved_queries_fdw_no_connection\"]",
+      "set": {
+        "name": "saved_queries_fdw_no_database"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"fdw_builds_connection_name_created_at_idx\"]",
+      "set": {
+        "name": "fdw_builds_database_name_created_at_idx"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"fdw_builds_connection_id_idx\"]",
+      "set": {
+        "name": "fdw_builds_database_id_idx"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"saved_queries_connection_id_idx\"]",
+      "set": {
+        "name": "saved_queries_database_id_idx"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "fks\u0000[\"public\",\"fdw_builds\",\"fdw_builds_connection_id_fkey\"]",
+      "set": {
+        "name": "fdw_builds_database_id_fkey"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "fks\u0000[\"public\",\"saved_queries\",\"saved_queries_connection_id_fkey\"]",
+      "set": {
+        "name": "saved_queries_database_id_fkey"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"saved_queries\",\"saved_queries_fdw_no_database\"]",
+      "set": {
+        "value": "NOT fdw OR database_id IS NULL"
+      }
+    }
+  ]
+}

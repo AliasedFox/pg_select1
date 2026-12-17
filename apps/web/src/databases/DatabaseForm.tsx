@@ -1,5 +1,5 @@
 import {
-  type Connection,
+  type Database,
   type SslMode,
   sslMode,
   sslModes,
@@ -20,7 +20,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { describeError } from "@/lib/api";
 
-import { createConnection, testSettings, updateConnection } from "./api";
+import { createDatabase, testSettings, updateDatabase } from "./api";
 import { parseConnectionUrl, suggestName } from "./url";
 
 // What each SSL mode does, for its picker.
@@ -36,28 +36,28 @@ interface Fields {
   port: string;
   fdwHostOverride: string;
   fdwPortOverride: string;
-  database: string;
+  dbname: string;
   username: string;
   password: string;
   sslMode: SslMode;
   visible: boolean;
 }
 
-function fieldsOf(connection: Connection | undefined): Fields {
+function fieldsOf(database: Database | undefined): Fields {
   return {
-    name: connection?.name ?? "",
-    host: connection?.host ?? "",
-    port: String(connection?.port ?? 5432),
-    fdwHostOverride: connection?.fdwHostOverride ?? "",
+    name: database?.name ?? "",
+    host: database?.host ?? "",
+    port: String(database?.port ?? 5432),
+    fdwHostOverride: database?.fdwHostOverride ?? "",
     fdwPortOverride:
-      connection?.fdwPortOverride === null || connection?.fdwPortOverride === undefined
+      database?.fdwPortOverride === null || database?.fdwPortOverride === undefined
         ? ""
-        : String(connection.fdwPortOverride),
-    database: connection?.database ?? "",
-    username: connection?.username ?? "",
+        : String(database.fdwPortOverride),
+    dbname: database?.dbname ?? "",
+    username: database?.username ?? "",
     password: "",
-    sslMode: connection?.sslMode ?? "require",
-    visible: connection?.visible ?? false,
+    sslMode: database?.sslMode ?? "require",
+    visible: database?.visible ?? false,
   };
 }
 
@@ -88,23 +88,23 @@ export function TestResult({ result }: { result: TestConnectionResult }) {
 }
 
 /**
- * The fields of a connection, to add one, or to change `connection` when given, handing the
+ * The fields of a database, to add one, or to change `database` when given, handing the
  * saved one to `onSaved`. A URL pasted at the top fills in the fields, and **Test connection**
  * tries them as they are, before they're saved. Editing leaves the password blank, which keeps
- * the saved one; adding empties the form again for the next connection.
+ * the saved one; adding empties the form again for the next database.
  */
-export function ConnectionForm({
-  connection,
+export function DatabaseForm({
+  database,
   label,
   onSaved,
 }: {
-  connection?: Connection;
+  database?: Database;
   /** The form's accessible name, such as the heading it sits under. */
   label: string;
-  onSaved: (connection: Connection) => void;
+  onSaved: (database: Database) => void;
 }) {
   const id = useId();
-  const [fields, setFields] = useState<Fields>(() => fieldsOf(connection));
+  const [fields, setFields] = useState<Fields>(() => fieldsOf(database));
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -121,14 +121,14 @@ export function ConnectionForm({
     setUrl(text);
     const parsed = parseConnectionUrl(text);
     if (!parsed) return;
-    const name = fields.name || (parsed.database ? suggestName(parsed.database) : "");
+    const name = fields.name || (parsed.dbname ? suggestName(parsed.dbname) : "");
     change({ ...parsed, name });
   }
 
   const target = {
     host: fields.host,
     port: Number(fields.port),
-    database: fields.database,
+    dbname: fields.dbname,
     username: fields.username,
     sslMode: fields.sslMode,
     password: fields.password,
@@ -139,7 +139,7 @@ export function ConnectionForm({
     setResult(null);
     setError(null);
     try {
-      setResult(await testSettings({ ...target, connectionId: connection?.id }));
+      setResult(await testSettings({ ...target, databaseId: database?.id }));
     } catch (failure) {
       setError(describeError(failure));
     } finally {
@@ -161,10 +161,10 @@ export function ConnectionForm({
         fdwPortOverride:
           fields.fdwPortOverride.trim() === "" ? null : Number(fields.fdwPortOverride),
       };
-      const saved = connection
-        ? await updateConnection(connection.id, input)
-        : await createConnection(input);
-      if (!connection) {
+      const saved = database
+        ? await updateDatabase(database.id, input)
+        : await createDatabase(input);
+      if (!database) {
         setFields(fieldsOf(undefined));
         setUrl("");
         setResult(null);
@@ -274,13 +274,13 @@ export function ConnectionForm({
         </p>
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={`${id}-database`}>Database</Label>
+        <Label htmlFor={`${id}-dbname`}>Database name</Label>
         <Input
-          id={`${id}-database`}
+          id={`${id}-dbname`}
           required
-          value={fields.database}
+          value={fields.dbname}
           onChange={(e) => {
-            change({ database: e.target.value });
+            change({ dbname: e.target.value });
           }}
         />
       </div>
@@ -303,7 +303,7 @@ export function ConnectionForm({
             id={`${id}-password`}
             type="password"
             autoComplete="new-password"
-            placeholder={connection?.hasPassword ? "Unchanged" : undefined}
+            placeholder={database?.hasPassword ? "Unchanged" : undefined}
             value={fields.password}
             onChange={(e) => {
               change({ password: e.target.value });
@@ -354,7 +354,7 @@ export function ConnectionForm({
           {testing ? "Testing…" : "Test connection"}
         </Button>
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : connection ? "Save" : "Add connection"}
+          {busy ? "Saving…" : database ? "Save" : "Add database"}
         </Button>
       </div>
     </form>

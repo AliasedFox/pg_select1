@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  connection,
-  connectionList,
-  errorResponse,
-  testConnectionResult,
-} from "@pg_select1/shared";
+import { database, databaseList, errorResponse, testConnectionResult } from "@pg_select1/shared";
 import { Client } from "pg";
 
 import { request, signedInAs } from "../../../test/api";
@@ -22,7 +17,7 @@ const password = `pw-${crypto.randomUUID()}`;
 const reachable = {
   host: url.hostname,
   port: Number(url.port),
-  database: url.pathname.slice(1),
+  dbname: url.pathname.slice(1),
   username: "connection_tester",
   sslMode: "disable",
 };
@@ -39,11 +34,11 @@ function uniqueName(): string {
 
 async function create(cookie: string, overrides: Record<string, unknown> = {}) {
   const res = await request(
-    "/api/connections",
+    "/api/databases",
     json({ name: uniqueName(), ...reachable, password, ...overrides }, cookie),
   );
   expect(res.status).toBe(201);
-  return connection.parse(await res.json());
+  return database.parse(await res.json());
 }
 
 async function runTest(path: string, body: unknown, cookie: string) {
@@ -52,14 +47,14 @@ async function runTest(path: string, body: unknown, cookie: string) {
   return testConnectionResult.parse(await res.json());
 }
 
-describe("only admins manage connections", () => {
+describe("only admins manage databases", () => {
   test("listing answers 401 to nobody and 403 to an editor or viewer", async () => {
     const editor = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
 
-    expect((await request("/api/connections")).status).toBe(401);
+    expect((await request("/api/databases")).status).toBe(401);
     for (const { cookie } of [editor, viewer]) {
-      expect((await request("/api/connections", { headers: { cookie } })).status).toBe(403);
+      expect((await request("/api/databases", { headers: { cookie } })).status).toBe(403);
     }
   });
 
@@ -69,14 +64,14 @@ describe("only admins manage connections", () => {
     const saved = await create(admin.cookie);
 
     const tries = [
-      request("/api/connections", json({ name: uniqueName(), ...reachable }, editor.cookie)),
-      request(`/api/connections/${saved.id}`, json({ visible: true }, editor.cookie, "PATCH")),
-      request(`/api/connections/${saved.id}`, {
+      request("/api/databases", json({ name: uniqueName(), ...reachable }, editor.cookie)),
+      request(`/api/databases/${saved.id}`, json({ visible: true }, editor.cookie, "PATCH")),
+      request(`/api/databases/${saved.id}`, {
         method: "DELETE",
         headers: { cookie: editor.cookie },
       }),
-      request(`/api/connections/${saved.id}/test`, json({}, editor.cookie)),
-      request("/api/connections/test", json({ ...reachable, password }, editor.cookie)),
+      request(`/api/databases/${saved.id}/test`, json({}, editor.cookie)),
+      request("/api/databases/test", json({ ...reachable, password }, editor.cookie)),
     ];
 
     for (const res of await Promise.all(tries)) expect(res.status).toBe(403);
@@ -84,33 +79,31 @@ describe("only admins manage connections", () => {
 });
 
 describe("adding", () => {
-  test("an admin adds a connection, hidden until made visible, without its password in sight", async () => {
+  test("an admin adds a database, hidden until made visible, without its password in sight", async () => {
     const admin = await signedInAs("admin");
     const name = uniqueName();
 
     const res = await request(
-      "/api/connections",
+      "/api/databases",
       json({ name, ...reachable, password }, admin.cookie),
     );
 
     expect(res.status).toBe(201);
     const text = await res.text();
     expect(text).not.toContain(password);
-    expect(connection.parse(JSON.parse(text))).toMatchObject({
+    expect(database.parse(JSON.parse(text))).toMatchObject({
       name,
       ...reachable,
       hasPassword: true,
       visible: false,
     });
 
-    const listed = await request("/api/connections", { headers: { cookie: admin.cookie } });
+    const listed = await request("/api/databases", { headers: { cookie: admin.cookie } });
     const listText = await listed.text();
     expect(listText).not.toContain(password);
-    expect(connectionList.parse(JSON.parse(listText)).connections.map((c) => c.name)).toContain(
-      name,
-    );
+    expect(databaseList.parse(JSON.parse(listText)).databases.map((d) => d.name)).toContain(name);
 
-    const row = await db.query.connections.findFirst({
+    const row = await db.query.databases.findFirst({
       columns: { encryptedPassword: true },
       where: { name },
     });
@@ -118,7 +111,7 @@ describe("adding", () => {
     expect(row?.encryptedPassword).not.toContain(password);
   });
 
-  test("a connection can have no password", async () => {
+  test("a database can have no password", async () => {
     const admin = await signedInAs("admin");
 
     const saved = await create(admin.cookie, { password: "" });
@@ -126,27 +119,27 @@ describe("adding", () => {
     expect(saved.hasPassword).toBe(false);
   });
 
-  test("a name another connection has answers 409", async () => {
+  test("a name another database has answers 409", async () => {
     const admin = await signedInAs("admin");
     const saved = await create(admin.cookie);
 
     const res = await request(
-      "/api/connections",
+      "/api/databases",
       json({ ...reachable, name: saved.name }, admin.cookie),
     );
 
     expect(res.status).toBe(409);
   });
 
-  test("a connection needs a name Postgres can prefix with, and a port", async () => {
+  test("a database needs a name Postgres can prefix with, and a port", async () => {
     const admin = await signedInAs("admin");
 
     const badName = await request(
-      "/api/connections",
+      "/api/databases",
       json({ ...reachable, name: "pg_shop" }, admin.cookie),
     );
     const badPort = await request(
-      "/api/connections",
+      "/api/databases",
       json({ ...reachable, name: uniqueName(), port: 70_000 }, admin.cookie),
     );
 
@@ -157,18 +150,18 @@ describe("adding", () => {
 });
 
 describe("changing and deleting", () => {
-  test("an admin makes a connection visible and renames it", async () => {
+  test("an admin makes a database visible and renames it", async () => {
     const admin = await signedInAs("admin");
     const saved = await create(admin.cookie);
     const name = uniqueName();
 
     const res = await request(
-      `/api/connections/${saved.id}`,
+      `/api/databases/${saved.id}`,
       json({ name, visible: true }, admin.cookie, "PATCH"),
     );
 
     expect(res.status).toBe(200);
-    expect(connection.parse(await res.json())).toMatchObject({
+    expect(database.parse(await res.json())).toMatchObject({
       id: saved.id,
       name,
       host: reachable.host,
@@ -181,54 +174,54 @@ describe("changing and deleting", () => {
     const admin = await signedInAs("admin");
     const saved = await create(admin.cookie);
 
-    await request(`/api/connections/${saved.id}`, json({ password: "" }, admin.cookie, "PATCH"));
-    expect((await runTest(`/api/connections/${saved.id}/test`, {}, admin.cookie)).ok).toBe(true);
+    await request(`/api/databases/${saved.id}`, json({ password: "" }, admin.cookie, "PATCH"));
+    expect((await runTest(`/api/databases/${saved.id}/test`, {}, admin.cookie)).ok).toBe(true);
 
     await request(
-      `/api/connections/${saved.id}`,
+      `/api/databases/${saved.id}`,
       json({ password: "not the password" }, admin.cookie, "PATCH"),
     );
-    expect((await runTest(`/api/connections/${saved.id}/test`, {}, admin.cookie)).ok).toBe(false);
+    expect((await runTest(`/api/databases/${saved.id}/test`, {}, admin.cookie)).ok).toBe(false);
   });
 
-  test("renaming to another connection's name answers 409", async () => {
+  test("renaming to another database's name answers 409", async () => {
     const admin = await signedInAs("admin");
     const first = await create(admin.cookie);
     const second = await create(admin.cookie);
 
     const res = await request(
-      `/api/connections/${second.id}`,
+      `/api/databases/${second.id}`,
       json({ name: first.name }, admin.cookie, "PATCH"),
     );
 
     expect(res.status).toBe(409);
   });
 
-  test("an admin deletes a connection", async () => {
+  test("an admin deletes a database", async () => {
     const admin = await signedInAs("admin");
     const saved = await create(admin.cookie);
 
-    const res = await request(`/api/connections/${saved.id}`, {
+    const res = await request(`/api/databases/${saved.id}`, {
       method: "DELETE",
       headers: { cookie: admin.cookie },
     });
 
     expect(res.status).toBe(204);
-    const again = await request(`/api/connections/${saved.id}`, {
+    const again = await request(`/api/databases/${saved.id}`, {
       method: "DELETE",
       headers: { cookie: admin.cookie },
     });
     expect(again.status).toBe(404);
   });
 
-  test("an unknown connection answers 404", async () => {
+  test("an unknown database answers 404", async () => {
     const admin = await signedInAs("admin");
 
     const missing = await request(
-      `/api/connections/${Bun.randomUUIDv7()}`,
+      `/api/databases/${Bun.randomUUIDv7()}`,
       json({ visible: true }, admin.cookie, "PATCH"),
     );
-    const notAnId = await request("/api/connections/nope/test", json({}, admin.cookie));
+    const notAnId = await request("/api/databases/nope/test", json({}, admin.cookie));
 
     expect(missing.status).toBe(404);
     expect(notAnId.status).toBe(400);
@@ -236,11 +229,11 @@ describe("changing and deleting", () => {
 });
 
 describe("testing", () => {
-  test("a saved connection answers the server's version", async () => {
+  test("a saved database answers the server's version", async () => {
     const admin = await signedInAs("admin");
     const saved = await create(admin.cookie);
 
-    const result = await runTest(`/api/connections/${saved.id}/test`, {}, admin.cookie);
+    const result = await runTest(`/api/databases/${saved.id}/test`, {}, admin.cookie);
 
     expect(result.ok ? result.serverVersion : "").toMatch(/^17\./);
   });
@@ -248,9 +241,9 @@ describe("testing", () => {
   test("settings that aren't saved yet are tested as they are", async () => {
     const admin = await signedInAs("admin");
 
-    const right = await runTest("/api/connections/test", { ...reachable, password }, admin.cookie);
+    const right = await runTest("/api/databases/test", { ...reachable, password }, admin.cookie);
     const wrong = await runTest(
-      "/api/connections/test",
+      "/api/databases/test",
       { ...reachable, password: "not the password" },
       admin.cookie,
     );
@@ -262,13 +255,13 @@ describe("testing", () => {
     });
   });
 
-  test("without a password, a test uses the one saved for the connection being edited", async () => {
+  test("without a password, a test uses the one saved for the database being edited", async () => {
     const admin = await signedInAs("admin");
     const saved = await create(admin.cookie);
 
     const result = await runTest(
-      "/api/connections/test",
-      { ...reachable, connectionId: saved.id },
+      "/api/databases/test",
+      { ...reachable, databaseId: saved.id },
       admin.cookie,
     );
 
@@ -279,7 +272,7 @@ describe("testing", () => {
     const admin = await signedInAs("admin");
 
     const result = await runTest(
-      "/api/connections/test",
+      "/api/databases/test",
       { ...reachable, host: "127.0.0.1", port: 1, password },
       admin.cookie,
     );
@@ -291,7 +284,7 @@ describe("testing", () => {
     const admin = await signedInAs("admin");
 
     const result = await runTest(
-      "/api/connections/test",
+      "/api/databases/test",
       { ...reachable, sslMode: "require", password },
       admin.cookie,
     );

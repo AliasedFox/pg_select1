@@ -4,11 +4,10 @@ import { resolve } from "node:path";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { type MigrationMeta, readMigrationsFromRecord } from "drizzle-orm/migrator.utils";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, migrate } from "drizzle-orm/pg-core";
+import { migrate } from "drizzle-orm/pg-core";
 import { Pool, type PoolClient } from "pg";
 
 import { readDatabaseUrl } from "./env";
-import { tables as schemaTables } from "./schema";
 
 /** Each migration's SQL by its folder's name, as a compiled executable carries them. */
 export type EmbeddedMigrations = Record<string, string>;
@@ -98,9 +97,10 @@ async function adoptPrismaDatabase(
     );
   }
 
-  const tables = Object.values(schemaTables).map((table) => getTableConfig(table));
-  const indexes = new Set(tables.flatMap((t) => t.indexes.map((i) => i.config.name ?? "")));
-  const checks = new Set(tables.flatMap((t) => t.checks.map((c) => c.name)));
+  // The first migration's names, not the schema's: later migrations rename some of them.
+  const named = new Set(
+    Array.from(baseline.sql.join("\n").matchAll(/(?:CONSTRAINT|INDEX) "([^"]+)"/g), (m) => m[1]),
+  );
 
   await client.query("BEGIN");
   try {
@@ -118,10 +118,10 @@ async function adoptPrismaDatabase(
     `);
     for (const { table, name, kind } of found.rows) {
       const plain = name.replace(/_[0-9a-f]{8}$/, "");
-      if (plain === name) continue;
-      if (kind === "index" && indexes.has(plain)) {
+      if (plain === name || !named.has(plain)) continue;
+      if (kind === "index") {
         await client.query(`ALTER INDEX public.${quote(name)} RENAME TO ${quote(plain)}`);
-      } else if (kind === "check" && checks.has(plain)) {
+      } else {
         await client.query(
           `ALTER TABLE public.${quote(table)} RENAME CONSTRAINT ${quote(name)} TO ${quote(plain)}`,
         );

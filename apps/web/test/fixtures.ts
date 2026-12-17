@@ -1,6 +1,6 @@
 import {
-  type Connection,
-  createConnectionRequest,
+  type Database,
+  createDatabaseRequest,
   createDashboardRequest,
   createFolderRequest,
   type Folder,
@@ -23,7 +23,7 @@ import {
   type QueryResult,
   updateMeRequest,
   updateUserRequest,
-  updateConnectionRequest,
+  updateDatabaseRequest,
   type User,
   type Settings,
   updateSettingsRequest,
@@ -72,8 +72,8 @@ export const link = {
   expiresAt: "2026-01-10T09:00:00.000Z",
 };
 
-/** The connections `GET /api/connections` answers by default: one visible, one hidden. */
-export const connections: Connection[] = [
+/** The databases `GET /api/databases` answers by default: one visible, one hidden. */
+export const databases: Database[] = [
   {
     id: "0199a1b2-0000-7000-8000-0000000000c1",
     name: "billing",
@@ -81,7 +81,7 @@ export const connections: Connection[] = [
     port: 5432,
     fdwHostOverride: null,
     fdwPortOverride: null,
-    database: "billing",
+    dbname: "billing",
     username: "reader",
     hasPassword: true,
     sslMode: "verify-full",
@@ -96,7 +96,7 @@ export const connections: Connection[] = [
     port: 5432,
     fdwHostOverride: null,
     fdwPortOverride: null,
-    database: "shop",
+    dbname: "shop",
     username: "postgres",
     hasPassword: true,
     sslMode: "disable",
@@ -106,7 +106,7 @@ export const connections: Connection[] = [
   },
 ];
 
-/** The tables `GET /api/explore/connections/:id/tables` answers for any connection. */
+/** The tables `GET /api/explore/databases/:id/tables` answers for any database. */
 export const tables: TargetTable[] = [
   { schema: "public", name: "customers", kind: "table" },
   { schema: "public", name: "orders", kind: "table" },
@@ -115,12 +115,12 @@ export const tables: TargetTable[] = [
   { schema: "reporting", name: "open_orders", kind: "view" },
 ];
 
-/** The functions `GET /api/explore/connections/:id/tables` answers beside its tables. */
+/** The functions `GET /api/explore/databases/:id/tables` answers beside its tables. */
 export const functions: TargetFunction[] = [
   { schema: "public", name: "order_total", arguments: "order_id bigint" },
 ];
 
-/** What `GET /api/explore/connections/:id/catalog` answers: {@link tables}, with columns. */
+/** What `GET /api/explore/databases/:id/catalog` answers: {@link tables}, with columns. */
 export const catalog: TargetCatalog = {
   tables: tables.map((t) => ({
     ...t,
@@ -159,7 +159,7 @@ export const fdwOverview: Extract<FdwOverview, { available: true }> = {
   ],
 };
 
-/** What `GET /api/explore/connections/:id/function` answers for any function: order_total's. */
+/** What `GET /api/explore/databases/:id/function` answers for any function: order_total's. */
 export const orderTotalDefinition = `CREATE OR REPLACE FUNCTION public.order_total(order_id bigint)
  RETURNS numeric
  LANGUAGE sql
@@ -184,7 +184,7 @@ export const customerRows: TableRows = {
 };
 
 /**
- * What `GET /api/explore/connections/:id/structure` answers for any table: how the customers'
+ * What `GET /api/explore/databases/:id/structure` answers for any table: how the customers'
  * table is made.
  */
 export const customerStructure: TableStructure = {
@@ -283,7 +283,7 @@ export const customerStructure: TableStructure = {
   partitions: [],
 };
 
-/** What `POST /api/explore/connections/:id/query` answers for any query: the customers' rows. */
+/** What `POST /api/explore/databases/:id/query` answers for any query: the customers' rows. */
 export const queryRows: QueryResult = { ...customerRows, durationMs: 12 };
 
 /** What the Daily signups saved query answers, for a chart of it: new customers on each day. */
@@ -314,7 +314,7 @@ export const savedQueries: SavedQuery[] = [
     sql: "select date_trunc('day', created_at) as day, count(*)\nfrom customers\ngroup by 1\norder by 1",
     scope: "public",
     fdw: false,
-    connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
+    database: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
     folderId: null,
     owner: { id: admin.id, name: admin.name },
@@ -329,7 +329,7 @@ export const savedQueries: SavedQuery[] = [
     sql: "select * from reporting.open_orders",
     scope: "private",
     fdw: false,
-    connection: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
+    database: { id: "0199a1b2-0000-7000-8000-0000000000c2", name: "shop" },
     display: { type: "table" },
     folderId: null,
     owner: { id: admin.id, name: admin.name },
@@ -344,7 +344,7 @@ export const savedQueries: SavedQuery[] = [
     sql: "select * from invoices where paid_at is null and sent_at < now() - interval '30 days'",
     scope: "public",
     fdw: false,
-    connection: null,
+    database: null,
     display: { type: "table" },
     folderId: null,
     owner: { id: "0199a1b2-0000-7000-8000-000000000002", name: "Eddie Editor" },
@@ -365,7 +365,7 @@ export const multiDatabaseQuery: SavedQuery = {
   sql: "select status, count(*)\nfrom shop__public.orders\ngroup by 1",
   scope: "public",
   fdw: true,
-  connection: null,
+  database: null,
   display: { type: "table" },
   folderId: null,
   owner: { id: admin.id, name: admin.name },
@@ -530,16 +530,16 @@ export const handlers = [
   }),
   http.delete("/api/users/:id", () => new HttpResponse(null, { status: 204 })),
   http.post("/api/users/:id/set-password-link", () => HttpResponse.json(link)),
-  http.get("/api/explore/connections", () =>
-    HttpResponse.json({ connections: connections.map(({ id, name }) => ({ id, name })) }),
+  http.get("/api/explore/databases", () =>
+    HttpResponse.json({ databases: databases.map(({ id, name }) => ({ id, name })) }),
   ),
-  http.get("/api/explore/connections/:id/tables", () => HttpResponse.json({ tables, functions })),
-  http.get("/api/explore/connections/:id/function", () =>
+  http.get("/api/explore/databases/:id/tables", () => HttpResponse.json({ tables, functions })),
+  http.get("/api/explore/databases/:id/function", () =>
     HttpResponse.json({ definition: orderTotalDefinition }),
   ),
-  http.get("/api/explore/connections/:id/catalog", () => HttpResponse.json(catalog)),
-  http.get("/api/explore/connections/:id/structure", () => HttpResponse.json(customerStructure)),
-  http.post("/api/explore/connections/:id/query", () => HttpResponse.json(queryRows)),
+  http.get("/api/explore/databases/:id/catalog", () => HttpResponse.json(catalog)),
+  http.get("/api/explore/databases/:id/structure", () => HttpResponse.json(customerStructure)),
+  http.post("/api/explore/databases/:id/query", () => HttpResponse.json(queryRows)),
   http.get("/api/explore/fdw", () => HttpResponse.json(fdwOverview)),
   http.post("/api/explore/fdw-query", () => HttpResponse.json(queryRows)),
   http.get("/api/folders", () => HttpResponse.json({ folders })),
@@ -574,15 +574,15 @@ export const handlers = [
     return HttpResponse.json(found);
   }),
   http.post("/api/saved-queries", async ({ request }) => {
-    const { connectionId, description, ...body } = createSavedQueryRequest.parse(
+    const { databaseId, description, ...body } = createSavedQueryRequest.parse(
       await request.json(),
     );
-    const connection = connections.find((c) => c.id === connectionId);
+    const database = databases.find((d) => d.id === databaseId);
     const created: SavedQuery = {
       id: "0199a1b2-0000-7000-8000-0000000000a9",
       ...body,
       description: description ?? null,
-      connection: connection ? { id: connection.id, name: connection.name } : null,
+      database: database ? { id: database.id, name: database.name } : null,
       owner: { id: admin.id, name: admin.name },
       canEdit: true,
       createdAt: "2026-01-07T09:00:00.000Z",
@@ -595,13 +595,13 @@ export const handlers = [
     if (!existing) {
       return HttpResponse.json({ error: "There's no such saved query" }, { status: 404 });
     }
-    const { connectionId, ...changes } = updateSavedQueryRequest.parse(await request.json());
-    const connection = connections.find((c) => c.id === connectionId);
+    const { databaseId, ...changes } = updateSavedQueryRequest.parse(await request.json());
+    const database = databases.find((d) => d.id === databaseId);
     return HttpResponse.json({
       ...existing,
       ...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
-      ...(changes.fdw && { connection: null }),
-      ...(connection && { connection: { id: connection.id, name: connection.name } }),
+      ...(changes.fdw && { database: null }),
+      ...(database && { database: { id: database.id, name: database.name } }),
       updatedAt: "2026-01-07T09:00:00.000Z",
     });
   }),
@@ -644,12 +644,12 @@ export const handlers = [
     });
   }),
   http.delete("/api/dashboards/:id", () => new HttpResponse(null, { status: 204 })),
-  http.get("/api/connections", () => HttpResponse.json({ connections })),
-  http.post("/api/connections", async ({ request }) => {
-    const { password, fdwHostOverride, fdwPortOverride, ...body } = createConnectionRequest.parse(
+  http.get("/api/databases", () => HttpResponse.json({ databases })),
+  http.post("/api/databases", async ({ request }) => {
+    const { password, fdwHostOverride, fdwPortOverride, ...body } = createDatabaseRequest.parse(
       await request.json(),
     );
-    const created: Connection = {
+    const created: Database = {
       id: "0199a1b2-0000-7000-8000-0000000000c9",
       ...body,
       fdwHostOverride: fdwHostOverride ?? null,
@@ -660,23 +660,23 @@ export const handlers = [
     };
     return HttpResponse.json(created, { status: 201 });
   }),
-  http.post("/api/connections/test", () =>
+  http.post("/api/databases/test", () =>
     HttpResponse.json({ ok: true, serverVersion: "17.2", latencyMs: 12 }),
   ),
-  http.patch("/api/connections/:id", async ({ params, request }) => {
-    const existing = connections.find((c) => c.id === params.id);
+  http.patch("/api/databases/:id", async ({ params, request }) => {
+    const existing = databases.find((d) => d.id === params.id);
     if (!existing) {
-      return HttpResponse.json({ error: "There's no such connection" }, { status: 404 });
+      return HttpResponse.json({ error: "There's no such database" }, { status: 404 });
     }
-    const { password, ...changes } = updateConnectionRequest.parse(await request.json());
+    const { password, ...changes } = updateDatabaseRequest.parse(await request.json());
     return HttpResponse.json({
       ...existing,
       ...changes,
       hasPassword: existing.hasPassword || password !== undefined,
     });
   }),
-  http.delete("/api/connections/:id", () => new HttpResponse(null, { status: 204 })),
-  http.post("/api/connections/:id/test", () =>
+  http.delete("/api/databases/:id", () => new HttpResponse(null, { status: 204 })),
+  http.post("/api/databases/:id/test", () =>
     HttpResponse.json({ ok: true, serverVersion: "17.2", latencyMs: 12 }),
   ),
   http.get("/api/settings", () => HttpResponse.json(settings)),

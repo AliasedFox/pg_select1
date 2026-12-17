@@ -1,4 +1,4 @@
-import type { ExplorableConnection } from "@pg_select1/shared";
+import type { ExplorableDatabase } from "@pg_select1/shared";
 import { DatabaseIcon, LayersIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { navigate } from "@/router";
 
 /**
- * What {@link DatabaseSelect} answers for Multi-database, which no connection's name can be: a
+ * What {@link DatabaseSelect} answers for Multi-database, which no database's name can be: a
  * name is lowercase letters, digits and `_`.
  */
 export const MULTI_DATABASE = "*";
@@ -25,12 +25,12 @@ export const MULTI_DATABASE = "*";
  * is in mono with an icon before it, as tables are listed beside it.
  */
 export function DatabaseSelect({
-  connections,
+  databases,
   value,
   onChange,
   className,
 }: {
-  connections: ExplorableConnection[];
+  databases: ExplorableDatabase[];
   value: string | undefined;
   onChange: (name: string) => void;
   className?: string;
@@ -46,10 +46,10 @@ export function DatabaseSelect({
           multi-database
         </SelectItem>
         <SelectSeparator />
-        {connections.map((c) => (
-          <SelectItem key={c.id} value={c.name} className="font-mono">
+        {databases.map((d) => (
+          <SelectItem key={d.id} value={d.name} className="font-mono">
             <DatabaseIcon aria-hidden="true" />
-            {c.name}
+            {d.name}
           </SelectItem>
         ))}
       </SelectContent>
@@ -68,19 +68,19 @@ export function NoDatabases({ isAdmin }: { isAdmin: boolean }) {
         <>
           No databases to explore yet.{" "}
           <a
-            href="/connections"
+            href="/databases"
             className="font-medium text-foreground underline underline-offset-4"
             onClick={(event: MouseEvent) => {
               event.preventDefault();
-              navigate("/connections");
+              navigate("/databases");
             }}
           >
-            Add a connection
+            Add a database
           </a>{" "}
           first.
         </>
       ) : (
-        "No databases to explore yet. Connections an admin makes visible will be here."
+        "No databases to explore yet. Those an admin makes visible will be here."
       )}
     </div>
   );

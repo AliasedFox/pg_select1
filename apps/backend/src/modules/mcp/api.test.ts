@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  connection,
+  database,
   dashboard,
   dashboardList,
-  explorableConnectionList,
+  explorableDatabaseList,
   folder,
   queryResult,
   savedQuery,
@@ -18,7 +18,7 @@ import { z } from "zod";
 
 import { request, signedInAs } from "../../../test/api";
 import { db, insertedRow } from "../../db";
-import { connections } from "../../schema";
+import { databases } from "../../schema";
 import { refreshCatalogs } from "../explore/catalog";
 
 // A database of its own in the test run's Postgres, for the tools that read a target.
@@ -27,7 +27,7 @@ const password = `pw-${crypto.randomUUID()}`;
 const target = {
   host: url.hostname,
   port: Number(url.port),
-  database: "mcp_target",
+  dbname: "mcp_target",
   username: "mcp_reader",
   password,
   sslMode: "disable",
@@ -39,7 +39,7 @@ await superuser.query(`CREATE ROLE mcp_reader LOGIN PASSWORD '${password}'`);
 await superuser.query("CREATE DATABASE mcp_target OWNER mcp_reader");
 await superuser.end();
 
-const targetOwner = new Client({ ...target, user: target.username });
+const targetOwner = new Client({ ...target, database: target.dbname, user: target.username });
 await targetOwner.connect();
 await targetOwner.query(`
   CREATE SCHEMA shop;
@@ -69,10 +69,10 @@ await targetOwner.query(`
 `);
 await targetOwner.end();
 
-// A connection to the target database, as an admin adds one.
+// The target database, as an admin adds it.
 async function addTarget(visible = true) {
   const admin = await signedInAs("admin");
-  const res = await request("/api/connections", {
+  const res = await request("/api/databases", {
     method: "POST",
     body: JSON.stringify({
       name: `mcp_${crypto.randomUUID().slice(0, 8)}`,
@@ -82,7 +82,7 @@ async function addTarget(visible = true) {
     headers: { cookie: admin.cookie },
   });
   expect(res.status).toBe(201);
-  return connection.parse(await res.json());
+  return database.parse(await res.json());
 }
 
 // What an MCP client sends: a JSON-RPC message, accepting JSON or an event stream back.
@@ -112,20 +112,20 @@ async function callTool(name: string, args: Record<string, unknown>, cookie: str
   return toolResult.parse(await res.json()).result;
 }
 
-async function addConnection(visible: boolean) {
+async function addDatabase(visible: boolean) {
   const name = `mcp_${crypto.randomUUID().slice(0, 8)}`;
   const row = await db
-    .insert(connections)
+    .insert(databases)
     .values({
       name,
       host: "localhost",
       port: 5432,
-      database: "postgres",
+      dbname: "postgres",
       username: "postgres",
       sslMode: "disable",
       visible,
     })
-    .returning({ id: connections.id })
+    .returning({ id: databases.id })
     .then(insertedRow);
   return { id: row.id, name };
 }
@@ -184,7 +184,7 @@ describe("POST /api/mcp", () => {
       body.result.tools.map((t) => [t.name, t.annotations?.readOnlyHint]),
     );
     expect(readOnly).toEqual({
-      list_connections: true,
+      list_databases: true,
       list_dashboards: true,
       get_dashboard: true,
       create_dashboard: false,
@@ -206,22 +206,22 @@ describe("POST /api/mcp", () => {
     });
   });
 
-  test("list_connections answers what the caller can explore, hidden ones for admins only", async () => {
-    const shown = await addConnection(true);
-    const hidden = await addConnection(false);
+  test("list_databases answers what the caller can explore, hidden ones for admins only", async () => {
+    const shown = await addDatabase(true);
+    const hidden = await addDatabase(false);
     const viewer = await signedInAs("viewer");
     const admin = await signedInAs("admin");
 
     async function call(cookie: string) {
       const res = await request(
         "/api/mcp",
-        rpc("tools/call", { name: "list_connections", arguments: {} }, cookie),
+        rpc("tools/call", { name: "list_databases", arguments: {} }, cookie),
       );
       expect(res.status).toBe(200);
       const body = z
-        .object({ result: z.object({ structuredContent: explorableConnectionList }) })
+        .object({ result: z.object({ structuredContent: explorableDatabaseList }) })
         .parse(await res.json());
-      return body.result.structuredContent.connections;
+      return body.result.structuredContent.databases;
     }
 
     const forViewer = await call(viewer.cookie);
@@ -237,10 +237,10 @@ describe("POST /api/mcp", () => {
 describe("dashboard tools", () => {
   test("make, list, get, change and delete a dashboard", async () => {
     const { cookie } = await signedInAs("editor");
-    const shop = await addConnection(true);
+    const shop = await addDatabase(true);
     const saved = await request("/api/saved-queries", {
       method: "POST",
-      body: JSON.stringify({ name: "Orders", sql: "select 1", connectionId: shop.id }),
+      body: JSON.stringify({ name: "Orders", sql: "select 1", databaseId: shop.id }),
       headers: { cookie },
     });
     const query = savedQuery.parse(await saved.json());
@@ -359,7 +359,7 @@ describe("folder tools", () => {
 
   test("put saved queries and dashboards in folders, and answer the folder they're in", async () => {
     const { cookie } = await signedInAs("editor");
-    const shop = await addConnection(true);
+    const shop = await addDatabase(true);
     const reports = await makeFolder({ name: "Reports", kind: "query", scope: "private" }, cookie);
     const chat = await makeFolder(
       { name: "Chat", kind: "query", scope: "private", parentId: reports.id },
@@ -373,7 +373,7 @@ describe("folder tools", () => {
         (
           await callTool(
             "create_saved_query",
-            { name: "Messages", sql: "select 1", connectionId: shop.id, folderId: chat.id },
+            { name: "Messages", sql: "select 1", databaseId: shop.id, folderId: chat.id },
             cookie,
           )
         ).structuredContent,
@@ -426,7 +426,7 @@ describe("folder tools", () => {
   test("put things only in folders of their kind and scope that the caller can change", async () => {
     const editor = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const shop = await addConnection(true);
+    const shop = await addDatabase(true);
     const shared = await makeFolder(
       { name: "Shared", kind: "query", scope: "public" },
       editor.cookie,
@@ -443,7 +443,7 @@ describe("folder tools", () => {
     async function save(folderId: string) {
       return callTool(
         "create_saved_query",
-        { name: "Q", sql: "select 1", connectionId: shop.id, folderId },
+        { name: "Q", sql: "select 1", databaseId: shop.id, folderId },
         viewer.cookie,
       );
     }
@@ -465,7 +465,7 @@ describe("folder tools", () => {
 describe("saved query tools", () => {
   test("save, list, get and change a query, private only", async () => {
     const { cookie } = await signedInAs("editor");
-    const shop = await addConnection(true);
+    const shop = await addDatabase(true);
 
     const created = savedQuery.parse(
       (
@@ -474,7 +474,7 @@ describe("saved query tools", () => {
           {
             name: "Orders by day",
             sql: "select 1",
-            connectionId: shop.id,
+            databaseId: shop.id,
             display: { type: "chart", kind: "line" },
           },
           cookie,
@@ -485,7 +485,7 @@ describe("saved query tools", () => {
       name: "Orders by day",
       scope: "private",
       fdw: false,
-      connection: shop,
+      database: shop,
       display: { type: "chart", kind: "line" },
     });
 
@@ -511,7 +511,7 @@ describe("saved query tools", () => {
     expect(changed).toMatchObject({
       sql: "select 2",
       fdw: true,
-      connection: null,
+      database: null,
       description: "Across shops",
       scope: "private",
     });
@@ -519,13 +519,13 @@ describe("saved query tools", () => {
 
   test("can't share a query with everyone", async () => {
     const { cookie } = await signedInAs("admin");
-    const shop = await addConnection(true);
+    const shop = await addDatabase(true);
 
     const created = savedQuery.parse(
       (
         await callTool(
           "create_saved_query",
-          { name: "Shared?", sql: "select 1", connectionId: shop.id, scope: "public" },
+          { name: "Shared?", sql: "select 1", databaseId: shop.id, scope: "public" },
           cookie,
         )
       ).structuredContent,
@@ -541,7 +541,7 @@ describe("saved query tools", () => {
 
   test("checks where a query runs as the web app does", async () => {
     const { cookie } = await signedInAs("editor");
-    const shop = await addConnection(true);
+    const shop = await addDatabase(true);
 
     const nowhere = await callTool("create_saved_query", { name: "Q", sql: "select 1" }, cookie);
     expect(nowhere.isError).toBe(true);
@@ -549,7 +549,7 @@ describe("saved query tools", () => {
 
     const both = await callTool(
       "create_saved_query",
-      { name: "Q", sql: "select 1", fdw: true, connectionId: shop.id },
+      { name: "Q", sql: "select 1", fdw: true, databaseId: shop.id },
       cookie,
     );
     expect(both.isError).toBe(true);
@@ -559,13 +559,13 @@ describe("saved query tools", () => {
   test("see and change only what the caller could in the web app", async () => {
     const owner = await signedInAs("editor");
     const viewer = await signedInAs("viewer");
-    const hidden = await addConnection(false);
-    const shop = await addConnection(true);
+    const hidden = await addDatabase(false);
+    const shop = await addDatabase(true);
     const mine = savedQuery.parse(
       (
         await callTool(
           "create_saved_query",
-          { name: "Mine", sql: "select 1", connectionId: shop.id },
+          { name: "Mine", sql: "select 1", databaseId: shop.id },
           owner.cookie,
         )
       ).structuredContent,
@@ -585,7 +585,7 @@ describe("saved query tools", () => {
 
     const onHidden = await callTool(
       "create_saved_query",
-      { name: "Hidden", sql: "select 1", connectionId: hidden.id },
+      { name: "Hidden", sql: "select 1", databaseId: hidden.id },
       viewer.cookie,
     );
     expect(onHidden.isError).toBe(true);
@@ -593,18 +593,18 @@ describe("saved query tools", () => {
 });
 
 describe("schema tools", () => {
-  test("list a connection's tables and describe one, to write SQL on it", async () => {
+  test("list a database's tables and describe one, to write SQL on it", async () => {
     const { cookie } = await signedInAs("viewer");
     const shop = await addTarget();
 
     // A search looks in tables' names, not their schemas'.
     const listed = targetTablePage.parse(
-      (await callTool("list_tables", { connectionId: shop.id, search: "shop" }, cookie))
+      (await callTool("list_tables", { databaseId: shop.id, search: "shop" }, cookie))
         .structuredContent,
     );
     expect(listed.tables).toEqual([]);
     const found = targetTablePage.parse(
-      (await callTool("list_tables", { connectionId: shop.id, search: "ORDERS" }, cookie))
+      (await callTool("list_tables", { databaseId: shop.id, search: "ORDERS" }, cookie))
         .structuredContent,
     );
     expect(found).toEqual({
@@ -617,7 +617,7 @@ describe("schema tools", () => {
       (
         await callTool(
           "describe_table",
-          { connectionId: shop.id, schema: "shop", table: "orders" },
+          { databaseId: shop.id, schema: "shop", table: "orders" },
           cookie,
         )
       ).structuredContent,
@@ -633,19 +633,18 @@ describe("schema tools", () => {
 
     const missing = await callTool(
       "describe_table",
-      { connectionId: shop.id, schema: "shop", table: "nope" },
+      { databaseId: shop.id, schema: "shop", table: "nope" },
       cookie,
     );
     expect(missing.isError).toBe(true);
   });
 
-  test("list a connection's tables a page of at most 200 at a time", async () => {
+  test("list a database's tables a page of at most 200 at a time", async () => {
     const { cookie } = await signedInAs("viewer");
     const shop = await addTarget();
     async function page(args: Record<string, unknown>) {
       return targetTablePage.parse(
-        (await callTool("list_tables", { connectionId: shop.id, ...args }, cookie))
-          .structuredContent,
+        (await callTool("list_tables", { databaseId: shop.id, ...args }, cookie)).structuredContent,
       );
     }
 
@@ -677,7 +676,7 @@ describe("schema tools", () => {
 
     const backwards = await callTool(
       "list_tables",
-      { connectionId: shop.id, from: 5, to: 5 },
+      { databaseId: shop.id, from: 5, to: 5 },
       cookie,
     );
     expect(backwards.isError).toBe(true);
@@ -688,14 +687,14 @@ describe("schema tools", () => {
     const shop = await addTarget();
     async function late() {
       const page = targetTablePage.parse(
-        (await callTool("list_tables", { connectionId: shop.id, search: "late" }, cookie))
+        (await callTool("list_tables", { databaseId: shop.id, search: "late" }, cookie))
           .structuredContent,
       );
       return page.tables.map((t) => t.name);
     }
 
     expect(await late()).toEqual([]);
-    const reader = new Client({ ...target, user: target.username });
+    const reader = new Client({ ...target, database: target.dbname, user: target.username });
     await reader.connect();
     try {
       await reader.query("CREATE TABLE shop.late (id int)");
@@ -714,7 +713,7 @@ describe("schema tools", () => {
     const shop = await addTarget();
     async function search(text: string) {
       const page = targetTablePage.parse(
-        (await callTool("list_tables", { connectionId: shop.id, search: text }, cookie))
+        (await callTool("list_tables", { databaseId: shop.id, search: text }, cookie))
           .structuredContent,
       );
       return page.tables.map((t) => t.name).toSorted();
@@ -726,12 +725,12 @@ describe("schema tools", () => {
     expect(await search("  ")).toHaveLength(200);
   });
 
-  test("list a connection's schemas, with how many tables each has", async () => {
+  test("list a database's schemas, with how many tables each has", async () => {
     const { cookie } = await signedInAs("viewer");
     const shop = await addTarget();
 
     const listed = targetSchemaList.parse(
-      (await callTool("list_schemas", { connectionId: shop.id }, cookie)).structuredContent,
+      (await callTool("list_schemas", { databaseId: shop.id }, cookie)).structuredContent,
     );
     expect(listed.schemas).toEqual([
       { name: "accounting", tables: 4 },
@@ -740,14 +739,14 @@ describe("schema tools", () => {
     ]);
   });
 
-  test("read only connections the caller can explore", async () => {
+  test("read only databases the caller can explore", async () => {
     const { cookie } = await signedInAs("viewer");
     const hidden = await addTarget(false);
 
     for (const tool of ["list_schemas", "list_tables"]) {
-      const refused = await callTool(tool, { connectionId: hidden.id }, cookie);
+      const refused = await callTool(tool, { databaseId: hidden.id }, cookie);
       expect(refused.isError).toBe(true);
-      expect(refused.content[0]?.text).toContain("There's no such connection");
+      expect(refused.content[0]?.text).toContain("There's no such database");
     }
   });
 
@@ -774,7 +773,7 @@ describe("run_saved_query", () => {
             sql: `SELECT p.name, sum(o.quantity) AS sold
                     FROM shop.orders o JOIN shop.products p ON p.id = o.product_id
                    GROUP BY p.name ORDER BY p.name`,
-            connectionId: shop.id,
+            databaseId: shop.id,
             display: { type: "chart", kind: "bar" },
           },
           cookie,
@@ -808,7 +807,7 @@ describe("run_saved_query", () => {
       (
         await callTool(
           "create_saved_query",
-          { name: "Broken", sql: "SELECT nope FROM shop.orders", connectionId: shop.id },
+          { name: "Broken", sql: "SELECT nope FROM shop.orders", databaseId: shop.id },
           cookie,
         )
       ).structuredContent,
@@ -836,7 +835,7 @@ describe("run_saved_query", () => {
       (
         await callTool(
           "create_saved_query",
-          { name: "Writes", sql: "DELETE FROM shop.orders", connectionId: shop.id },
+          { name: "Writes", sql: "DELETE FROM shop.orders", databaseId: shop.id },
           cookie,
         )
       ).structuredContent,
@@ -847,7 +846,7 @@ describe("run_saved_query", () => {
     expect(refused.content[0]?.text).toContain("read-only transaction");
   });
 
-  test("runs only what the caller sees, on a connection they can explore", async () => {
+  test("runs only what the caller sees, on a database they can explore", async () => {
     const admin = await signedInAs("admin");
     const viewer = await signedInAs("viewer");
     const hidden = await addTarget(false);
@@ -857,7 +856,7 @@ describe("run_saved_query", () => {
       (
         await callTool(
           "create_saved_query",
-          { name: "Mine", sql: "select 1", connectionId: shop.id },
+          { name: "Mine", sql: "select 1", databaseId: shop.id },
           admin.cookie,
         )
       ).structuredContent,
@@ -871,7 +870,7 @@ describe("run_saved_query", () => {
       body: JSON.stringify({
         name: "On a hidden one",
         sql: "select 1",
-        connectionId: hidden.id,
+        databaseId: hidden.id,
         scope: "public",
       }),
       headers: { cookie: admin.cookie },

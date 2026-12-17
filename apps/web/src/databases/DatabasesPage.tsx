@@ -1,4 +1,4 @@
-import type { Connection, TestConnectionResult } from "@pg_select1/shared";
+import type { Database, TestConnectionResult } from "@pg_select1/shared";
 import { MoreHorizontalIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -22,20 +22,20 @@ import {
 } from "@/components/ui/table";
 import { describeError } from "@/lib/api";
 
-import { fetchConnections, testConnection, updateConnection } from "./api";
-import { DeleteConnectionDialog, EditConnectionDialog } from "./ConnectionDialogs";
-import { ConnectionForm, TestResult } from "./ConnectionForm";
+import { fetchDatabases, testDatabase, updateDatabase } from "./api";
+import { DeleteDatabaseDialog, EditDatabaseDialog } from "./DatabaseDialogs";
+import { DatabaseForm, TestResult } from "./DatabaseForm";
 
 type State =
   | { kind: "loading" }
-  | { kind: "loaded"; connections: Connection[] }
+  | { kind: "loaded"; databases: Database[] }
   | { kind: "failed"; message: string };
 
 // The one dialog open at a time. Adding isn't one: its form is under the list.
 type Open =
   | { kind: "none" }
-  | { kind: "edit"; connection: Connection }
-  | { kind: "delete"; connection: Connection };
+  | { kind: "edit"; database: Database }
+  | { kind: "delete"; database: Database };
 
 // The last test run from a row's menu, shown above the table.
 type Tested =
@@ -43,10 +43,10 @@ type Tested =
   | { kind: "done"; name: string; result: TestConnectionResult };
 
 /**
- * Lists every connection for an admin, to change them, test them, make them visible to
+ * Lists every database for an admin, to change them, test them, make them visible to
  * everyone or hide them again, and delete them, with the form to add one under the list.
  */
-export function ConnectionsPage() {
+export function DatabasesPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [open, setOpen] = useState<Open>({ kind: "none" });
   const [tested, setTested] = useState<Tested | null>(null);
@@ -54,9 +54,9 @@ export function ConnectionsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchConnections().then(
-      (connections) => {
-        if (!cancelled) setState({ kind: "loaded", connections });
+    fetchDatabases().then(
+      (databases) => {
+        if (!cancelled) setState({ kind: "loaded", databases });
       },
       (error: unknown) => {
         if (!cancelled) setState({ kind: "failed", message: describeError(error) });
@@ -67,38 +67,38 @@ export function ConnectionsPage() {
     };
   }, []);
 
-  function changeConnections(change: (connections: Connection[]) => Connection[]) {
+  function changeDatabases(change: (databases: Database[]) => Database[]) {
     setState((current) =>
       current.kind === "loaded"
-        ? { kind: "loaded", connections: change(current.connections) }
+        ? { kind: "loaded", databases: change(current.databases) }
         : current,
     );
   }
 
-  function saved(connection: Connection) {
-    changeConnections((connections) =>
-      [...connections.filter((c) => c.id !== connection.id), connection].sort((a, b) =>
+  function saved(database: Database) {
+    changeDatabases((databases) =>
+      [...databases.filter((d) => d.id !== database.id), database].sort((a, b) =>
         a.name.localeCompare(b.name),
       ),
     );
   }
 
-  async function test(connection: Connection) {
+  async function test(database: Database) {
     setActionError(null);
-    setTested({ kind: "testing", name: connection.name });
+    setTested({ kind: "testing", name: database.name });
     try {
-      const result = await testConnection(connection.id);
-      setTested({ kind: "done", name: connection.name, result });
+      const result = await testDatabase(database.id);
+      setTested({ kind: "done", name: database.name, result });
     } catch (error) {
       setTested(null);
       setActionError(describeError(error));
     }
   }
 
-  async function toggleVisible(connection: Connection) {
+  async function toggleVisible(database: Database) {
     setActionError(null);
     try {
-      saved(await updateConnection(connection.id, { visible: !connection.visible }));
+      saved(await updateDatabase(database.id, { visible: !database.visible }));
     } catch (error) {
       setActionError(describeError(error));
     }
@@ -111,7 +111,7 @@ export function ConnectionsPage() {
   return (
     <div className="grid gap-4">
       <div>
-        <h1 className="text-lg font-semibold">Connections</h1>
+        <h1 className="text-lg font-semibold">Databases</h1>
         <p className="text-sm text-muted-foreground">
           The Postgres databases pg_select1 explores. A new one is hidden, for admins only, until
           you make it visible to everyone.
@@ -135,21 +135,21 @@ export function ConnectionsPage() {
       {state.kind === "loading" && <Loading />}
       {state.kind === "failed" && (
         <p role="alert" className="animate-fade-in text-sm text-destructive">
-          Couldn't load connections: {state.message}
+          Couldn't load databases: {state.message}
         </p>
       )}
-      {state.kind === "loaded" && state.connections.length === 0 && (
+      {state.kind === "loaded" && state.databases.length === 0 && (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No connections yet. Add the first database to explore below.
+          No databases yet. Add the first one to explore below.
         </div>
       )}
-      {state.kind === "loaded" && state.connections.length > 0 && (
+      {state.kind === "loaded" && state.databases.length > 0 && (
         <div className="rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Database</TableHead>
+                <TableHead>Address</TableHead>
                 <TableHead>SSL</TableHead>
                 <TableHead>Visibility</TableHead>
                 <TableHead className="w-12">
@@ -158,15 +158,15 @@ export function ConnectionsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {state.connections.map((connection) => (
-                <TableRow key={connection.id}>
-                  <TableCell className="font-mono font-medium">{connection.name}</TableCell>
+              {state.databases.map((database) => (
+                <TableRow key={database.id}>
+                  <TableCell className="font-mono font-medium">{database.name}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">
-                    {connection.username}@{connection.host}:{connection.port}/{connection.database}
+                    {database.username}@{database.host}:{database.port}/{database.dbname}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{connection.sslMode}</TableCell>
+                  <TableCell className="text-muted-foreground">{database.sslMode}</TableCell>
                   <TableCell>
-                    {connection.visible ? (
+                    {database.visible ? (
                       <Badge variant="outline">
                         <span className="size-1.5 rounded-full bg-success" aria-hidden />
                         visible
@@ -181,7 +181,7 @@ export function ConnectionsPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Actions for ${connection.name}`}
+                          aria-label={`Actions for ${database.name}`}
                         >
                           <MoreHorizontalIcon />
                         </Button>
@@ -189,22 +189,22 @@ export function ConnectionsPage() {
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem
                           onSelect={() => {
-                            setOpen({ kind: "edit", connection });
+                            setOpen({ kind: "edit", database });
                           }}
                         >
                           Edit
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void test(connection)}>
+                        <DropdownMenuItem onSelect={() => void test(database)}>
                           Test connection
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void toggleVisible(connection)}>
-                          {connection.visible ? "Hide" : "Make visible"}
+                        <DropdownMenuItem onSelect={() => void toggleVisible(database)}>
+                          {database.visible ? "Hide" : "Make visible"}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => {
-                            setOpen({ kind: "delete", connection });
+                            setOpen({ kind: "delete", database });
                           }}
                         >
                           Delete
@@ -219,32 +219,28 @@ export function ConnectionsPage() {
         </div>
       )}
 
-      <section aria-labelledby="add-connection" className="mt-4 grid gap-4 rounded-lg border p-6">
+      <section aria-labelledby="add-database" className="mt-4 grid gap-4 rounded-lg border p-6">
         <div>
-          <h2 id="add-connection" className="font-semibold">
-            Add a connection
+          <h2 id="add-database" className="font-semibold">
+            Add a database
           </h2>
           <p className="text-sm text-muted-foreground">
             A Postgres database for pg_select1 to explore. Its password is encrypted, and nobody can
             see it again once it's saved.
           </p>
         </div>
-        <ConnectionForm label="Add a connection" onSaved={saved} />
+        <DatabaseForm label="Add a database" onSaved={saved} />
       </section>
 
       {open.kind === "edit" && (
-        <EditConnectionDialog
-          connection={open.connection}
-          onOpenChange={closeDialog}
-          onSaved={saved}
-        />
+        <EditDatabaseDialog database={open.database} onOpenChange={closeDialog} onSaved={saved} />
       )}
       {open.kind === "delete" && (
-        <DeleteConnectionDialog
-          connection={open.connection}
+        <DeleteDatabaseDialog
+          database={open.database}
           onOpenChange={closeDialog}
           onDeleted={(id) => {
-            changeConnections((connections) => connections.filter((c) => c.id !== id));
+            changeDatabases((databases) => databases.filter((d) => d.id !== id));
           }}
         />
       )}

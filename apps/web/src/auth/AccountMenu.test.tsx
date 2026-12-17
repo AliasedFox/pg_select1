@@ -25,7 +25,7 @@ const checked = (themes: HTMLElement, name: string) =>
 
 test("shows who's signed in", async () => {
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   await openThemes(user);
   const menu = screen.getByRole("menu");
@@ -42,7 +42,7 @@ test("switches the theme, saves it on the account and the device, and stays open
     }),
   );
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   const themes = await openThemes(user);
   expect(checked(themes, "System")).toBe(true);
@@ -65,7 +65,7 @@ test("shows the theme saved on the account, over the one kept on the device", as
   localStorage.setItem(THEME_STORAGE_KEY, "light");
   server.use(http.get("/api/me", () => HttpResponse.json({ ...admin, theme: "dark" })));
   const user = userEvent.setup();
-  renderApp("/connections");
+  renderApp("/databases");
 
   expect(checked(await openThemes(user), "Dark")).toBe(true);
   expect(document.documentElement.classList.contains("dark")).toBe(true);

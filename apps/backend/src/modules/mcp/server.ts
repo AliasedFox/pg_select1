@@ -1,12 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
-  checkFdwHasNoConnection,
+  checkFdwHasNoDatabase,
   checkSavedQueryPlace,
   createDashboardRequest,
   createFolderRequest,
   dashboard,
   dashboardSummary,
-  explorableConnectionList,
+  explorableDatabaseList,
   type Folder,
   folder,
   queryResult,
@@ -26,7 +26,6 @@ import { z } from "zod";
 import packageJson from "../../../package.json" with { type: "json" };
 import type { SessionUser } from "../../auth";
 import { checkFdw } from "../../fdw";
-import { listExplorableConnections } from "../connection/service";
 import {
   createDashboard,
   deleteDashboard,
@@ -34,6 +33,7 @@ import {
   listDashboards,
   updateDashboard,
 } from "../dashboard/service";
+import { listExplorableDatabases } from "../database/service";
 import { findTables, listSchemas } from "../explore/catalog";
 import { describeTable } from "../explore/service";
 import { createFolder, deleteFolder, listFolders, updateFolder } from "../folder/service";
@@ -45,9 +45,9 @@ import {
   updateSavedQuery,
 } from "../query/service";
 
-const connectionId = z
-  .uuid({ message: "There's no such connection" })
-  .describe("The connection's id, from list_connections");
+const databaseId = z
+  .uuid({ message: "There's no such database" })
+  .describe("The database's id, from list_databases");
 
 const dashboardId = z
   .uuid({ message: "There's no such dashboard" })
@@ -96,9 +96,9 @@ const savedQueryId = z
 
 // What each saved query tool says about the fields it takes, so a client fills them in right.
 const savedQueryFieldsHelp =
-  "`sql` is one PostgreSQL statement. It runs on `connectionId`, from list_connections, or, " +
-  "with `fdw` set and no `connectionId`, on every connection at once through postgres_fdw, " +
-  "on foreign tables named `<connection>__<schema>.<table>`. `display` is how its result is " +
+  "`sql` is one PostgreSQL statement. It runs on `databaseId`, from list_databases, or, " +
+  "with `fdw` set and no `databaseId`, on every database at once through postgres_fdw, " +
+  "on foreign tables named `<database>__<schema>.<table>`. `display` is how its result is " +
   'shown: `{ type: "table" }`, `{ type: "number" }` for the first row\'s first column, or ' +
   '`{ type: "chart", kind }` with `kind` `bar`, `line`, `area` or `pie`: its first column ' +
   "along the bottom, or a pie's slices, and the columns of numbers after it the values, a " +
@@ -107,7 +107,7 @@ const savedQueryFieldsHelp =
 // How to write a saved query's SQL and check it, for the tools that save it.
 const savedQueryCheck =
   "Write its SQL from what's there: list_schemas, list_tables and describe_table for a " +
-  "connection's schemas, tables and their columns, and with `fdw`, check_fdw first. Then " +
+  "database's schemas, tables and their columns, and with `fdw`, check_fdw first. Then " +
   "check it: " +
   "run_saved_query runs it, read-only, and answers its columns, their types and its first " +
   "rows, or why it failed. Fix it with update_saved_query until it runs, its columns are the " +
@@ -172,15 +172,15 @@ export function createMcpServer(user: SessionUser): McpServer {
   }
 
   server.registerTool(
-    "list_connections",
+    "list_databases",
     {
-      title: "List connections",
+      title: "List databases",
       description:
-        "Lists the PostgreSQL databases (connections) in pg_select1 that you can explore, by id and name.",
-      outputSchema: explorableConnectionList,
+        "Lists the PostgreSQL databases in pg_select1 that you can explore, by id and name.",
+      outputSchema: explorableDatabaseList,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => answer({ connections: await listExplorableConnections(user) }),
+    async () => answer({ databases: await listExplorableDatabases(user) }),
   );
 
   server.registerTool(
@@ -419,11 +419,11 @@ export function createMcpServer(user: SessionUser): McpServer {
       description:
         "Changes the fields given of a saved query you can change, but not who sees it, which " +
         "is for the web app. A null or blank `description` removes it. Setting `fdw` takes it " +
-        "off its connection; unsetting it takes a `connectionId`. After changing its SQL, where " +
+        "off its database; unsetting it takes a `databaseId`. After changing its SQL, where " +
         "it runs or its `display`, check it again with run_saved_query. `folderId` moves it " +
         "into a folder of queries of its scope, or to the top with null. " +
         savedQueryFieldsHelp,
-      inputSchema: checkFdwHasNoConnection(
+      inputSchema: checkFdwHasNoDatabase(
         savedQueryChanges
           .omit({ scope: true })
           .extend({ id: savedQueryId, folderId: folderToPutIn.optional() }),
@@ -467,15 +467,15 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "List schemas",
       description:
-        "Lists the schemas in a connection's database that have tables, outside Postgres's " +
+        "Lists the schemas in a database that have tables, outside Postgres's " +
         "own, by name, each with how many tables, views and the like it has. It's short " +
         "however big the database is: start here to see where its tables are before " +
         `list_tables. ${fromCatalog}`,
-      inputSchema: z.object({ connectionId }),
+      inputSchema: z.object({ databaseId }),
       outputSchema: targetSchemaList,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ connectionId: id }) => answer(await listSchemas(id, user)),
+    async ({ databaseId: id }) => answer(await listSchemas(id, user)),
   );
 
   server.registerTool(
@@ -484,7 +484,7 @@ export function createMcpServer(user: SessionUser): McpServer {
       title: "List tables",
       description:
         "Lists the tables, views, materialized views, partitioned and foreign tables in a " +
-        "connection's database, by schema then name, a page at a time: " +
+        "database, by schema then name, a page at a time: " +
         `those from \`from\` to before \`to\`, counting from 0, at most ${TABLE_PAGE_SIZE}. ` +
         "`total` is how many there are, or match `search`, and `fetched` how many came back; " +
         "ask for the next page from where this one ended while there are more. `search` " +
@@ -494,7 +494,7 @@ export function createMcpServer(user: SessionUser): McpServer {
         `table's columns. ${fromCatalog}`,
       inputSchema: z
         .object({
-          connectionId,
+          databaseId,
           search: z
             .string()
             .trim()
@@ -523,7 +523,7 @@ export function createMcpServer(user: SessionUser): McpServer {
       outputSchema: targetTablePage,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ connectionId: id, ...page }) => answer(await findTables(id, user, page)),
+    async ({ databaseId: id, ...page }) => answer(await findTables(id, user, page)),
   );
 
   server.registerTool(
@@ -537,14 +537,14 @@ export function createMcpServer(user: SessionUser): McpServer {
         "triggers; the foreign keys of other tables that refer to it; a view's definition; " +
         "Postgres's estimate of its rows; and its comments.",
       inputSchema: z.object({
-        connectionId,
+        databaseId,
         schema: z.string().min(1, "Name a schema").describe("Its schema, like `public`"),
         table: z.string().min(1, "Name a table").describe("Its name, without its schema"),
       }),
       outputSchema: tableStructure,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ connectionId: id, schema, table }) =>
+    async ({ databaseId: id, schema, table }) =>
       answer(await describeTable(id, schema, table, user)),
   );
 
@@ -553,12 +553,12 @@ export function createMcpServer(user: SessionUser): McpServer {
     {
       title: "Check fdw",
       description:
-        "Answers whether fdw queries, which run on every connection at once, work here; when " +
-        "they don't, `reason` says what's missing, and a query runs on one connection only. " +
-        "In an fdw query's SQL, a connection's table `<schema>.<table>`, from list_tables and " +
-        "describe_table on that connection, is `<connection>__<schema>.<table>`, by the " +
-        "connection's name from list_connections, like `shop__public.orders`, so one query " +
-        "can join tables of different connections. A connection without a password, or whose " +
+        "Answers whether fdw queries, which run on every database at once, work here; when " +
+        "they don't, `reason` says what's missing, and a query runs on one database only. " +
+        "In an fdw query's SQL, a database's table `<schema>.<table>`, from list_tables and " +
+        "describe_table on that database, is `<database>__<schema>.<table>`, by the " +
+        "database's name from list_databases, like `shop__public.orders`, so one query " +
+        "can join tables of different databases. A database without a password, or whose " +
         "database can't be read, has no tables there.",
       outputSchema: z.object({ available: z.boolean(), reason: z.string().optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false },

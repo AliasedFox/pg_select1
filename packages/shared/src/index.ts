@@ -21,7 +21,7 @@ export const errorResponse = z.object({ error: z.string() });
 export type ErrorResponse = z.infer<typeof errorResponse>;
 
 /**
- * What a user may do in pg_select1: an admin manages users and connections, an editor also
+ * What a user may do in pg_select1: an admin manages users and databases, an editor also
  * shares saved queries with everyone, and a viewer saves queries only for themselves.
  */
 export const role = z.enum(["admin", "editor", "viewer"]);
@@ -119,7 +119,7 @@ export const inviteUserResponse = z.object({ user, link: setPasswordLink });
 export type InviteUserResponse = z.infer<typeof inviteUserResponse>;
 
 /**
- * How pg_select1 uses TLS to reach a connection's database, like libpq's `sslmode`: not at all,
+ * How pg_select1 uses TLS to reach a database, like libpq's `sslmode`: not at all,
  * encrypted without checking the server's certificate, or encrypted with the certificate checked
  * against the host name.
  */
@@ -132,35 +132,35 @@ export type SslMode = z.infer<typeof sslMode>;
 export const sslModes: readonly SslMode[] = sslMode.options;
 
 /**
- * A connection's name: the prefix of what pg_select1 creates for it in its own database when it's
- * queried across connections, and of the schemas people write then (`docs/queries.md`). Hence
+ * A database's name: the prefix of what pg_select1 creates for it in its own database when it's
+ * queried across databases, and of the schemas people write then (`docs/queries.md`). Hence
  * Postgres's rules for names, minus `pg_`, which it reserves, and `__`, which separates a
- * connection's name from a schema's.
+ * database's name from a schema's.
  */
-export const connectionName = z
+export const databaseName = z
   .string()
   .trim()
-  .min(1, "A connection needs a name")
+  .min(1, "A database needs a name")
   .max(40, "Use at most 40 characters")
   .regex(/^[a-z][a-z0-9_]*$/, "Use lowercase letters, digits and _, starting with a letter")
   .refine((name) => !name.includes("__"), "Don't use __ in a name")
   .refine((name) => !name.startsWith("pg_"), "Postgres reserves names that start with pg_");
 
 /**
- * A connection as an admin sees it in `GET /api/connections`: where its database is and who it
+ * A database as an admin sees it in `GET /api/databases`: where it is and who it
  * connects as, but never its password, only whether it has one. `fdwHostOverride` and
  * `fdwPortOverride` are usually `null`: they override `host` and `port` for fdw queries only, when
  * pg_select1's database server, which makes their connections, reaches the database at another
  * address than the API does, such as a Docker service name.
  */
-export const connection = z.object({
+export const database = z.object({
   id: z.string(),
   name: z.string(),
   host: z.string(),
   port: z.number().int(),
   fdwHostOverride: z.string().nullable(),
   fdwPortOverride: z.number().int().nullable(),
-  database: z.string(),
+  dbname: z.string(),
   username: z.string(),
   hasPassword: z.boolean(),
   sslMode,
@@ -169,22 +169,22 @@ export const connection = z.object({
   updatedAt: z.iso.datetime(),
 });
 
-/** A connection, as {@link connection} parses it. */
-export type Connection = z.infer<typeof connection>;
+/** A database, as {@link database} parses it. */
+export type Database = z.infer<typeof database>;
 
-/** What `GET /api/connections` answers: every connection, by name. */
-export const connectionList = z.object({ connections: z.array(connection) });
+/** What `GET /api/databases` answers: every database, by name. */
+export const databaseList = z.object({ databases: z.array(database) });
 
-// Where a database is and who to connect as: what a test needs, and a connection besides its name.
+// Where a database is and who to connect as: what a test needs, and a database besides its name.
 const target = {
-  host: z.string().trim().min(1, "A connection needs a host").max(255),
+  host: z.string().trim().min(1, "A database needs a host").max(255),
   port: z.number().int().min(1).max(65_535),
-  database: z.string().trim().min(1, "A connection needs a database").max(63),
-  username: z.string().trim().min(1, "A connection needs a user").max(63),
+  dbname: z.string().trim().min(1, "A database needs a database name").max(63),
+  username: z.string().trim().min(1, "A database needs a user").max(63),
   sslMode,
 };
 
-// The overrides of a connection's host and port for fdw queries. A blank one is none, so a form's
+// The overrides of a database's host and port for fdw queries. A blank one is none, so a form's
 // empty field can be sent as it is.
 const fdwAddress = {
   fdwHostOverride: z
@@ -205,53 +205,53 @@ const password = z
   .transform((value) => (value === "" ? undefined : value));
 
 /**
- * The body of `POST /api/connections`. A connection is hidden unless `visible` says otherwise:
+ * The body of `POST /api/databases`. A database is hidden unless `visible` says otherwise:
  * only admins can use it until then.
  */
-export const createConnectionRequest = z.object({
-  name: connectionName,
+export const createDatabaseRequest = z.object({
+  name: databaseName,
   ...target,
   ...fdwAddress,
   password,
   visible: z.boolean().default(false),
 });
 
-/** A new connection, as {@link createConnectionRequest} parses it. */
-export type CreateConnectionRequest = z.input<typeof createConnectionRequest>;
+/** A new database, as {@link createDatabaseRequest} parses it. */
+export type CreateDatabaseRequest = z.input<typeof createDatabaseRequest>;
 
 /**
- * The body of `PATCH /api/connections/:id`: the fields to change. A missing or blank `password`
+ * The body of `PATCH /api/databases/:id`: the fields to change. A missing or blank `password`
  * keeps the saved one, and a blank or `null` `fdwHostOverride` or `fdwPortOverride` removes that
  * override.
  */
-export const updateConnectionRequest = z.object({
-  name: connectionName.optional(),
+export const updateDatabaseRequest = z.object({
+  name: databaseName.optional(),
   host: target.host.optional(),
   port: target.port.optional(),
   ...fdwAddress,
-  database: target.database.optional(),
+  dbname: target.dbname.optional(),
   username: target.username.optional(),
   sslMode: sslMode.optional(),
   password,
   visible: z.boolean().optional(),
 });
 
-/** A change to a connection, as {@link updateConnectionRequest} parses it. */
-export type UpdateConnectionRequest = z.input<typeof updateConnectionRequest>;
+/** A change to a database, as {@link updateDatabaseRequest} parses it. */
+export type UpdateDatabaseRequest = z.input<typeof updateDatabaseRequest>;
 
 /**
- * The body of `POST /api/connections/test`: a database to try connecting to, as a form has it
- * before it's saved. Without a `password`, `connectionId`'s saved one is used, so editing a
- * connection can test it without typing the password again.
+ * The body of `POST /api/databases/test`: a database to try connecting to, as a form has it
+ * before it's saved. Without a `password`, `databaseId`'s saved one is used, so editing a
+ * database can test it without typing the password again.
  */
-export const testConnectionRequest = z.object({
+export const testDatabaseRequest = z.object({
   ...target,
   password,
-  connectionId: z.uuid().optional(),
+  databaseId: z.uuid().optional(),
 });
 
-/** A connection to test, as {@link testConnectionRequest} parses it. */
-export type TestConnectionRequest = z.input<typeof testConnectionRequest>;
+/** A database to test, as {@link testDatabaseRequest} parses it. */
+export type TestDatabaseRequest = z.input<typeof testDatabaseRequest>;
 
 /**
  * What testing a connection answers: the server's version and how long connecting and asking
@@ -266,17 +266,17 @@ export const testConnectionResult = z.discriminatedUnion("ok", [
 export type TestConnectionResult = z.infer<typeof testConnectionResult>;
 
 /**
- * A connection as anyone signed in sees it to explore: only its name. Admins see every
- * connection, everyone else only the visible ones.
+ * A database as anyone signed in sees it to explore: only its name. Admins see every
+ * database, everyone else only the visible ones.
  */
-export const explorableConnection = z.object({ id: z.string(), name: z.string() });
+export const explorableDatabase = z.object({ id: z.string(), name: z.string() });
 
-/** A connection to explore, as {@link explorableConnection} parses it. */
-export type ExplorableConnection = z.infer<typeof explorableConnection>;
+/** A database to explore, as {@link explorableDatabase} parses it. */
+export type ExplorableDatabase = z.infer<typeof explorableDatabase>;
 
-/** What `GET /api/explore/connections` answers: the connections the caller can explore, by name. */
-export const explorableConnectionList = z.object({
-  connections: z.array(explorableConnection),
+/** What `GET /api/explore/databases` answers: the databases the caller can explore, by name. */
+export const explorableDatabaseList = z.object({
+  databases: z.array(explorableDatabase),
 });
 
 /** The kinds of relation the explorer lists, as `pg_class.relkind` names them. */
@@ -312,8 +312,8 @@ export const targetFunction = z.object({
 export type TargetFunction = z.infer<typeof targetFunction>;
 
 /**
- * What `GET /api/explore/connections/:id/tables` answers: the tables, views, materialized views,
- * partitioned and foreign tables in a connection's database outside Postgres's own schemas, by
+ * What `GET /api/explore/databases/:id/tables` answers: the tables, views, materialized views,
+ * partitioned and foreign tables in a database outside Postgres's own schemas, by
  * schema then name, and its functions, but those of extensions, the same way. Partitions aren't
  * listed apart from their parent.
  */
@@ -322,14 +322,14 @@ export const targetTableList = z.object({
   functions: z.array(targetFunction),
 });
 
-/** What {@link targetTableList} parses: a connection's tables and functions. */
+/** What {@link targetTableList} parses: a database's tables and functions. */
 export type TargetTableList = z.infer<typeof targetTableList>;
 
-/** The most tables one page of a connection's tables has. */
+/** The most tables one page of a database's tables has. */
 export const TABLE_PAGE_SIZE = 200;
 
 /**
- * A page of a connection's tables, views and the like, as {@link targetTableList} lists them, by
+ * A page of a database's tables, views and the like, as {@link targetTableList} lists them, by
  * schema then name: `total` is how many there are, or match the search, and `fetched` how many
  * are on this page, at most {@link TABLE_PAGE_SIZE}.
  */
@@ -339,28 +339,28 @@ export const targetTablePage = z.object({
   fetched: z.number().int(),
 });
 
-/** What {@link targetTablePage} parses: a page of a connection's tables. */
+/** What {@link targetTablePage} parses: a page of a database's tables. */
 export type TargetTablePage = z.infer<typeof targetTablePage>;
 
 /**
- * The schemas in a connection's database that have tables, outside Postgres's own, by name, each
+ * The schemas in a database that have tables, outside Postgres's own, by name, each
  * with how many of the tables, views and the like {@link targetTableList} lists are in it.
  */
 export const targetSchemaList = z.object({
   schemas: z.array(z.object({ name: z.string(), tables: z.number().int() })),
 });
 
-/** What {@link targetSchemaList} parses: a connection's schemas. */
+/** What {@link targetSchemaList} parses: a database's schemas. */
 export type TargetSchemaList = z.infer<typeof targetSchemaList>;
 
 /**
- * What `GET /api/explore/connections/:id/function` answers: a function's definition, as the
+ * What `GET /api/explore/databases/:id/function` answers: a function's definition, as the
  * `CREATE OR REPLACE FUNCTION` statement `pg_get_functiondef` writes.
  */
 export const functionDefinition = z.object({ definition: z.string() });
 
 /**
- * What `GET /api/explore/connections/:id/structure` answers: how a table is made, as Postgres
+ * What `GET /api/explore/databases/:id/structure` answers: how a table is made, as Postgres
  * describes it in its catalog. Its columns, with whether they take nulls, their default, which for
  * an identity or generated column says so, and whether they're in its primary key. Its
  * constraints but the not-null ones, which the columns say; its indexes, with their size; its
@@ -430,11 +430,11 @@ export const catalogTable = targetTable.extend({ columns: z.array(resultColumn) 
 export type CatalogTable = z.infer<typeof catalogTable>;
 
 /**
- * What `GET /api/explore/connections/:id/catalog` answers: the tables and functions
- * `GET /api/explore/connections/:id/tables` lists, each table with its columns, as the API last
+ * What `GET /api/explore/databases/:id/catalog` answers: the tables and functions
+ * `GET /api/explore/databases/:id/tables` lists, each table with its columns, as the API last
  * read them. The API keeps them in memory and reads them again as often as the settings say,
  * every 15 minutes unless an admin changes it, so the SQL editor can complete their names without
- * asking the database each time. Both are empty for a connection added or changed since the last
+ * asking the database each time. Both are empty for a database added or changed since the last
  * read.
  */
 export const targetCatalog = z.object({
@@ -442,7 +442,7 @@ export const targetCatalog = z.object({
   functions: z.array(targetFunction),
 });
 
-/** What {@link targetCatalog} parses: a connection's tables, their columns and its functions. */
+/** What {@link targetCatalog} parses: a database's tables, their columns and its functions. */
 export type TargetCatalog = z.infer<typeof targetCatalog>;
 
 /**
@@ -454,8 +454,8 @@ export type TargetCatalog = z.infer<typeof targetCatalog>;
 export const fdwOverview = z.discriminatedUnion("available", [
   z.object({
     available: z.literal(true),
-    databases: z.array(explorableConnection.extend({ tables: z.array(catalogTable) })),
-    leftOut: z.array(explorableConnection.extend({ reason: z.string() })),
+    databases: z.array(explorableDatabase.extend({ tables: z.array(catalogTable) })),
+    leftOut: z.array(explorableDatabase.extend({ reason: z.string() })),
   }),
   z.object({ available: z.literal(false), reason: z.string() }),
 ]);
@@ -464,7 +464,7 @@ export const fdwOverview = z.discriminatedUnion("available", [
 export type FdwOverview = z.infer<typeof fdwOverview>;
 
 /**
- * What `GET /api/explore/connections/:id/rows` answers: a table's columns and its rows, each
+ * What `GET /api/explore/databases/:id/rows` answers: a table's columns and its rows, each
  * value as Postgres prints it, or `null`. At most `rowCap` rows come back; `truncated` says
  * there are more.
  */
@@ -495,9 +495,9 @@ const querySql = z
 export const MAX_QUERY_ROWS = 10_000;
 
 /**
- * What `POST /api/explore/connections/:id/query` takes: one SQL statement to run, and how many
+ * What `POST /api/explore/databases/:id/query` takes: one SQL statement to run, and how many
  * of its rows to skip, for a page past the first. `POST /api/explore/fdw-query` takes the same,
- * for a statement on every connection at once, written as `<connection>__<schema>.<table>`.
+ * for a statement on every database at once, written as `<database>__<schema>.<table>`.
  */
 export const runQueryRequest = z.object({
   sql: querySql,
@@ -516,7 +516,7 @@ export const runQueryRequest = z.object({
 export type RunQueryRequest = z.input<typeof runQueryRequest>;
 
 /**
- * What `POST /api/explore/connections/:id/query` answers: the columns the statement returns, with
+ * What `POST /api/explore/databases/:id/query` answers: the columns the statement returns, with
  * their types, and its rows as {@link tableRows} has them, with how long it took on the database.
  */
 export const queryResult = tableRows.extend({ durationMs: z.number() });
@@ -622,8 +622,8 @@ export type QueryDisplayType = QueryDisplay["type"];
 
 /**
  * A saved query as `GET /api/saved-queries` answers it: its SQL, where it runs, who sees it and
- * how its result is shown. It runs on `connection`, or on every connection at once, through
- * postgres_fdw, when `fdw` is set, with `connection` `null`. `connection` is `null` too when it
+ * how its result is shown. It runs on `database`, or on every database at once, through
+ * postgres_fdw, when `fdw` is set, with `database` `null`. `database` is `null` too when it
  * was deleted or isn't one the caller can explore. `folderId` is the folder of queries it's in,
  * `null` at the top. `owner` is who saved it, `null` once they've been deleted, and `canEdit`
  * whether the caller can change or delete it.
@@ -635,7 +635,7 @@ export const savedQuery = z.object({
   sql: z.string(),
   scope: queryScope,
   fdw: z.boolean(),
-  connection: explorableConnection.nullable(),
+  database: explorableDatabase.nullable(),
   display: queryDisplay,
   folderId: z.string().nullable(),
   owner: z.object({ id: z.string(), name: z.string() }).nullable(),
@@ -661,31 +661,31 @@ const savedQueryDescription = z
   .optional()
   .transform((value) => (value === "" ? null : value));
 
-// The connection a saved query runs on, which a multi-database one has none of.
-const savedQueryConnectionId = z.uuid({ message: "There's no such connection" }).nullable();
+// The database a saved query runs on, which a multi-database one has none of.
+const savedQueryDatabaseId = z.uuid({ message: "There's no such database" }).nullable();
 
 /**
- * Checks that a saved query, or a change to one, on every connection at once with `fdw` doesn't
- * pick a connection too. A schema of its fields, as the MCP server's, adds it as the requests do.
+ * Checks that a saved query, or a change to one, on every database at once with `fdw` doesn't
+ * pick a database too. A schema of its fields, as the MCP server's, adds it as the requests do.
  */
-export function checkFdwHasNoConnection<
-  T extends z.ZodType<{ fdw?: boolean; connectionId?: string | null }>,
+export function checkFdwHasNoDatabase<
+  T extends z.ZodType<{ fdw?: boolean; databaseId?: string | null }>,
 >(schema: T): T {
-  return schema.refine((query) => !query.fdw || !query.connectionId, {
-    path: ["connectionId"],
+  return schema.refine((query) => !query.fdw || !query.databaseId, {
+    path: ["databaseId"],
     message: "A multi-database query runs on every database, so pick none",
   });
 }
 
 /**
- * Checks that a query to save runs somewhere, and in one place only: on every connection at once
- * with `fdw`, or on its `connectionId`.
+ * Checks that a query to save runs somewhere, and in one place only: on every database at once
+ * with `fdw`, or on its `databaseId`.
  */
 export function checkSavedQueryPlace<
-  T extends z.ZodType<{ fdw: boolean; connectionId?: string | null }>,
+  T extends z.ZodType<{ fdw: boolean; databaseId?: string | null }>,
 >(schema: T): T {
-  return checkFdwHasNoConnection(schema).refine((query) => query.fdw || query.connectionId, {
-    path: ["connectionId"],
+  return checkFdwHasNoDatabase(schema).refine((query) => query.fdw || query.databaseId, {
+    path: ["databaseId"],
     message: "Pick a database",
   });
 }
@@ -700,13 +700,13 @@ export const savedQueryFields = z.object({
   sql: querySql,
   scope: queryScope.default("private"),
   fdw: z.boolean().default(false),
-  connectionId: savedQueryConnectionId.optional(),
+  databaseId: savedQueryDatabaseId.optional(),
   display: queryDisplay.default({ type: "table" }),
 });
 
 /**
- * The body of `POST /api/saved-queries`: a query to save, on `connectionId`, or on every
- * connection at once when `fdw` is set, with no `connectionId`. It's private unless `scope`
+ * The body of `POST /api/saved-queries`: a query to save, on `databaseId`, or on every
+ * database at once when `fdw` is set, with no `databaseId`. It's private unless `scope`
  * says public, shown as a table unless `display` says otherwise, and at the top unless
  * `folderId` is a folder of queries of its scope.
  */
@@ -727,18 +727,18 @@ export const savedQueryChanges = z.object({
   sql: querySql.optional(),
   scope: queryScope.optional(),
   fdw: z.boolean().optional(),
-  connectionId: savedQueryConnectionId.optional(),
+  databaseId: savedQueryDatabaseId.optional(),
   display: queryDisplay.optional(),
 });
 
 /**
  * The body of `PATCH /api/saved-queries/:id`: the fields to change. A blank or `null`
- * `description` removes it. Setting `fdw` takes the query off its connection; unsetting it
- * takes a `connectionId` to run on. `folderId` moves it into a folder of queries of its scope,
+ * `description` removes it. Setting `fdw` takes the query off its database; unsetting it
+ * takes a `databaseId` to run on. `folderId` moves it into a folder of queries of its scope,
  * or to the top with `null`; changing its `scope` takes it out of its folder, unless `folderId`
  * gives one of its new scope.
  */
-export const updateSavedQueryRequest = checkFdwHasNoConnection(
+export const updateSavedQueryRequest = checkFdwHasNoDatabase(
   savedQueryChanges.extend({ folderId: folderId.optional() }),
 );
 
@@ -871,7 +871,7 @@ export const updateDashboardRequest = z.object({
 export type UpdateDashboardRequest = z.input<typeof updateDashboardRequest>;
 
 /**
- * How often the API can read every connection's catalog again, for the SQL editor to complete,
+ * How often the API can read every database's catalog again, for the SQL editor to complete,
  * in minutes: each a cron step, so up to an hour they divide one, and past it a day.
  */
 export const CATALOG_REFRESH_MINUTES = [5, 10, 15, 30, 60, 180, 360, 720, 1440] as const;
@@ -884,7 +884,7 @@ export const DEFAULT_CATALOG_REFRESH_MINUTES: CatalogRefreshMinutes = 15;
 
 /**
  * pg_select1's settings, as `GET /api/settings` answers them, for admins: how often, in
- * minutes, the API reads every connection's tables, columns and functions again for the SQL
+ * minutes, the API reads every database's tables, columns and functions again for the SQL
  * editor to complete.
  */
 export const settings = z.object({ catalogRefreshMinutes: z.number().int() });
