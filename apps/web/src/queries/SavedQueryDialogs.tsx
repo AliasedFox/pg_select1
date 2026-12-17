@@ -209,8 +209,8 @@ export function SaveQueryDialog({
 
 /**
  * Changes a saved query's name, description and, for its owner, who sees it, then hands the
- * changed query to `onSaved` and closes. Its SQL, database and how its result is shown are
- * changed in the explorer.
+ * changed query to `onSaved` and closes. Its SQL and how its result is shown are changed in
+ * the explorer.
  */
 export function EditSavedQueryDialog({
   user,
@@ -231,7 +231,7 @@ export function EditSavedQueryDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Open it in the explorer to change its SQL, its database or how its result is shown.
+            Open it in the explorer to change its SQL or how its result is shown.
           </DialogDescription>
         </DialogHeader>
         <SavedQueryForm

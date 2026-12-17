@@ -48,18 +48,22 @@ describe("saved query tools", () => {
       (
         await callTool(
           "update_saved_query",
-          { id: created.id, sql: "select 2", fdw: true, description: "Across shops" },
+          { id: created.id, sql: "select 2", description: "Orders, by day" },
           cookie,
         )
       ).structuredContent,
     );
     expect(changed).toMatchObject({
       sql: "select 2",
-      fdw: true,
-      database: null,
-      description: "Across shops",
+      fdw: false,
+      database: shop,
+      description: "Orders, by day",
       scope: "private",
     });
+
+    // Where it runs stays as it was saved.
+    const moved = await callTool("update_saved_query", { id: created.id, fdw: true }, cookie);
+    expect(moved.isError).toBe(true);
   });
 
   test("can't share a query with everyone", async () => {

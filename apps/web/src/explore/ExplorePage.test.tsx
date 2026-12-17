@@ -17,6 +17,7 @@ import {
   orderTotalDefinition,
   queryRows,
   savedQueries,
+  savedQueryRevisions,
   viewer,
 } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
@@ -1317,29 +1318,45 @@ test("a saved multi-database query opens on Multi-database and runs there", asyn
   );
 });
 
-test("a saved multi-database query moved to one database is saved there", async () => {
-  let sent: unknown;
-  server.use(
-    twoDatabases,
-    http.patch("/api/saved-queries/:id", async ({ request }) => {
-      sent = updateSavedQueryRequest.parse(await request.json());
-      return HttpResponse.json({ ...multiDatabaseQuery, fdw: false, database: shop });
-    }),
-  );
+test("a saved query moved to another database is saved there only as a new one", async () => {
+  server.use(twoDatabases);
   const user = userEvent.setup();
   renderApp(`/explore?multi&query=${multiDatabaseQuery.id}`);
   const save = await screen.findByRole("button", { name: "Save" });
-  await waitFor(() => {
-    expect(save).toHaveProperty("disabled", true);
-  });
 
   await user.click(screen.getByRole("combobox", { name: "Database" }));
   await user.click(await screen.findByRole("option", { name: "shop" }));
   expect(window.location.search).toBe(`?database=shop&query=${multiDatabaseQuery.id}`);
-  await user.click(screen.getByRole("button", { name: "Save" }));
 
-  expect(await screen.findByText("Saved.")).toBeDefined();
-  expect(sent).toMatchObject({ fdw: false, databaseId: shop?.id });
+  expect(await screen.findByText(/saved to run on every database/)).toBeDefined();
+  expect(save).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Save as…" })).toHaveProperty("disabled", false);
+});
+
+test("shows the open saved query's history, and a restored SQL replaces the editor's", async () => {
+  const daily = savedQueries[0]!;
+  const older = savedQueryRevisions.find((r) => r.field === "sql" && r.value !== daily.sql)!;
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${daily.id}`);
+  const editor = await screen.findByRole("textbox", { name: "SQL" });
+  await waitFor(() => {
+    expect(sqlOf(editor)).toBe(daily.sql);
+  });
+
+  await user.click(screen.getByRole("button", { name: "History" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "History of Daily signups" }));
+  const revisions = await dialog.findAllByRole("listitem");
+  expect(revisions).toHaveLength(savedQueryRevisions.length);
+  expect(within(revisions[0]!).getByText("Eddie Editor", { exact: false })).toBeDefined();
+  expect(within(revisions[0]!).getByText("current")).toBeDefined();
+  // What it has now can't be restored; what it had can.
+  expect(within(revisions[0]!).queryByRole("button", { name: "Restore" })).toBeNull();
+  const olderItem = revisions.find((item) => item.textContent.includes("created_at::date"))!;
+  await user.click(within(olderItem).getByRole("button", { name: "Restore" }));
+
+  await waitFor(() => {
+    expect(sqlOf(editor)).toBe(older.value ?? "");
+  });
 });
 
 test("Multi-database lists each database's tables under its name, collapsed, and those left out", async () => {

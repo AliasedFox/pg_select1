@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { database, errorResponse, savedQuery, savedQueryList } from "@pg_select1/shared";
+import {
+  database,
+  errorResponse,
+  savedQuery,
+  savedQueryList,
+  savedQueryRevisionList,
+} from "@pg_select1/shared";
 import { DrizzleQueryError, eq } from "drizzle-orm";
 
 import { request, signedInAs } from "../../../test/api";
@@ -246,51 +252,51 @@ describe("changing and deleting", () => {
     ).toEqual({ display: "number", chartKind: null });
   });
 
-  test("its database can be changed", async () => {
+  test("where it runs stays as it was saved", async () => {
     const saved = await save(admin.cookie);
+    const multi = await save(admin.cookie, { fdw: true, databaseId: undefined });
+    const change = (id: string, body: unknown) =>
+      request(`/api/saved-queries/${id}`, json(body, admin.cookie, "PATCH"));
 
-    const res = await request(
-      `/api/saved-queries/${saved.id}`,
-      json({ databaseId: hidden.id }, admin.cookie, "PATCH"),
-    );
+    const otherDatabase = await change(saved.id, { databaseId: hidden.id });
+    const toMulti = await change(saved.id, { fdw: true });
+    const offMulti = await change(multi.id, { fdw: false, databaseId: shop.id });
+    // As the explorer saves it: the same place, said again.
+    const same = await change(saved.id, { sql: "select 2", fdw: false, databaseId: shop.id });
+    const sameMulti = await change(multi.id, { sql: "select 2", fdw: true, databaseId: null });
 
-    expect(savedQuery.parse(await res.json()).database).toEqual({
-      id: hidden.id,
-      name: hidden.name,
+    for (const refused of [otherDatabase, toMulti, offMulti]) {
+      expect(refused.status).toBe(400);
+      expect(await errorOf(refused)).toContain("save it as a new query");
+    }
+    expect(savedQuery.parse(await same.json())).toMatchObject({
+      sql: "select 2",
+      database: { id: shop.id, name: shop.name },
     });
+    expect(savedQuery.parse(await sameMulti.json())).toMatchObject({ fdw: true, database: null });
   });
 
-  test("it can go multi-database, off its database, and back onto one", async () => {
-    const saved = await save(admin.cookie);
+  test("one whose database was deleted is given another", async () => {
+    const doomed = await addDatabase(true);
+    const saved = await save(admin.cookie, { databaseId: doomed.id });
+    await request(`/api/databases/${doomed.id}`, {
+      method: "DELETE",
+      headers: { cookie: admin.cookie },
+    });
     const change = (body: unknown) =>
       request(`/api/saved-queries/${saved.id}`, json(body, admin.cookie, "PATCH"));
 
-    const multi = await change({ fdw: true });
-    const renamed = await change({ name: "Still multi" });
-    const withDatabase = await change({ fdw: true, databaseId: shop.id });
-    const withNone = await change({ fdw: false });
-    const back = await change({ fdw: false, databaseId: shop.id });
+    const renamed = await change({ name: "Still nowhere" });
+    const withNone = await change({ fdw: false, databaseId: null });
+    const placed = await change({ databaseId: shop.id });
 
-    expect(savedQuery.parse(await multi.json())).toMatchObject({ fdw: true, database: null });
-    expect(savedQuery.parse(await renamed.json())).toMatchObject({ fdw: true, database: null });
-    expect(withDatabase.status).toBe(400);
+    expect(savedQuery.parse(await renamed.json()).database).toBeNull();
     expect(withNone.status).toBe(400);
     expect(await errorOf(withNone)).toBe("Pick a database");
-    expect(savedQuery.parse(await back.json())).toMatchObject({
-      fdw: false,
-      database: { id: shop.id, name: shop.name },
+    expect(savedQuery.parse(await placed.json()).database).toEqual({
+      id: shop.id,
+      name: shop.name,
     });
-  });
-
-  test("one on a database keeps it when the change doesn't name another", async () => {
-    const saved = await save(admin.cookie);
-
-    const res = await request(
-      `/api/saved-queries/${saved.id}`,
-      json({ fdw: false, sql: "select 2" }, admin.cookie, "PATCH"),
-    );
-
-    expect(savedQuery.parse(await res.json()).database).toEqual({ id: shop.id, name: shop.name });
   });
 
   test("pg_select1's database refuses a multi-database query on one database", async () => {
@@ -383,6 +389,160 @@ describe("changing and deleting", () => {
     );
 
     expect(res.status).toBe(404);
+  });
+});
+
+async function historyOf(id: string, cookie: string) {
+  const res = await request(`/api/saved-queries/${id}/revisions`, { headers: { cookie } });
+  expect(res.status).toBe(200);
+  return savedQueryRevisionList.parse(await res.json()).revisions;
+}
+
+function restore(id: string, revisionId: string, cookie: string) {
+  return request(`/api/saved-queries/${id}/revisions/${revisionId}/restore`, {
+    method: "POST",
+    headers: { cookie },
+  });
+}
+
+function byField(a: { field: string }, b: { field: string }) {
+  return a.field.localeCompare(b.field);
+}
+
+describe("history", () => {
+  test("a query starts its history with what it's saved as, a description only if it has one", async () => {
+    const owner = await signedInAs("editor");
+    const saved = await save(owner.cookie, { name: "First", sql: "select 1" });
+
+    const history = await historyOf(saved.id, owner.cookie);
+
+    expect(history.map(({ field, value }) => ({ field, value })).toSorted(byField)).toEqual([
+      { field: "name", value: "First" },
+      { field: "scope", value: "private" },
+      { field: "sql", value: "select 1" },
+    ]);
+    expect(history.every((r) => r.user?.id === owner.id)).toBe(true);
+  });
+
+  test("each change keeps what changed, by whom, newest first; the rest keeps nothing", async () => {
+    const owner = await signedInAs("editor");
+    const editor = await signedInAs("editor");
+    const saved = await save(owner.cookie, { scope: "public", description: "Old" });
+    const change = (body: unknown, cookie: string) =>
+      request(`/api/saved-queries/${saved.id}`, json(body, cookie, "PATCH"));
+
+    await change({ sql: "select 2", description: "" }, editor.cookie);
+    // Only how it's shown, and the SQL it has already: nothing for its history.
+    await change({ sql: "select 2", display: { type: "number" } }, editor.cookie);
+    await change({ name: "Renamed" }, owner.cookie);
+
+    const history = await historyOf(saved.id, owner.cookie);
+    expect(history).toHaveLength(7);
+    const latest = history.map(({ field, value, user }) => ({ field, value, by: user?.id }));
+    expect(latest[0]).toEqual({ field: "name", value: "Renamed", by: owner.id });
+    // Saved together, in either order.
+    expect(latest.slice(1, 3).toSorted(byField)).toEqual([
+      { field: "description", value: null, by: editor.id },
+      { field: "sql", value: "select 2", by: editor.id },
+    ]);
+    expect(history.map((r) => r.createdAt)).toEqual(
+      history
+        .map((r) => r.createdAt)
+        .toSorted()
+        .toReversed(),
+    );
+  });
+
+  test("restoring a value saves it again, on top", async () => {
+    const owner = await signedInAs("editor");
+    const saved = await save(owner.cookie, { sql: "select 1", description: "Kept" });
+    await request(
+      `/api/saved-queries/${saved.id}`,
+      json({ sql: "select 2", description: null }, owner.cookie, "PATCH"),
+    );
+    const before = await historyOf(saved.id, owner.cookie);
+    const firstSql = before.find((r) => r.field === "sql" && r.value === "select 1");
+    const firstDescription = before.find((r) => r.field === "description" && r.value === "Kept");
+
+    const sqlBack = await restore(saved.id, firstSql?.id ?? "", owner.cookie);
+    const descriptionBack = await restore(saved.id, firstDescription?.id ?? "", owner.cookie);
+
+    expect(sqlBack.status).toBe(200);
+    expect(savedQuery.parse(await descriptionBack.json())).toMatchObject({
+      sql: "select 1",
+      description: "Kept",
+    });
+    const after = await historyOf(saved.id, owner.cookie);
+    expect(after).toHaveLength(before.length + 2);
+    expect(after.slice(0, 2).map(({ field, value }) => ({ field, value }))).toEqual([
+      { field: "description", value: "Kept" },
+      { field: "sql", value: "select 1" },
+    ]);
+  });
+
+  test("restoring goes as changing: a viewer sees a public query's history but can't restore it", async () => {
+    const owner = await signedInAs("editor");
+    const editor = await signedInAs("editor");
+    const viewer = await signedInAs("viewer");
+    const saved = await save(owner.cookie, { scope: "public" });
+    await request(
+      `/api/saved-queries/${saved.id}`,
+      json({ scope: "private" }, owner.cookie, "PATCH"),
+    );
+    await request(
+      `/api/saved-queries/${saved.id}`,
+      json({ scope: "public" }, owner.cookie, "PATCH"),
+    );
+    const history = await historyOf(saved.id, viewer.cookie);
+    const wasPrivate = history.find((r) => r.field === "scope" && r.value === "private");
+
+    const byViewer = await restore(saved.id, wasPrivate?.id ?? "", viewer.cookie);
+    // Only its owner changes who sees it, from its history too.
+    const byEditor = await restore(saved.id, wasPrivate?.id ?? "", editor.cookie);
+
+    expect(byViewer.status).toBe(403);
+    expect(byEditor.status).toBe(403);
+    expect(await errorOf(byEditor)).toContain("who sees it");
+  });
+
+  test("someone else's private query's history is missing to them, and so is another query's revision", async () => {
+    const owner = await signedInAs("viewer");
+    const other = await signedInAs("editor");
+    const saved = await save(owner.cookie);
+    const elsewhere = await save(owner.cookie);
+    const [revision] = await historyOf(elsewhere.id, owner.cookie);
+
+    const res = await request(`/api/saved-queries/${saved.id}/revisions`, {
+      headers: { cookie: other.cookie },
+    });
+    const mixedUp = await restore(saved.id, revision?.id ?? "", owner.cookie);
+
+    expect(res.status).toBe(404);
+    expect(mixedUp.status).toBe(404);
+  });
+
+  test("a revision outlives who made it, and goes with its query", async () => {
+    const leaving = await signedInAs("editor");
+    const saved = await save(admin.cookie, { scope: "public" });
+    await request(
+      `/api/saved-queries/${saved.id}`,
+      json({ sql: "select 2" }, leaving.cookie, "PATCH"),
+    );
+
+    await request(`/api/users/${leaving.id}`, {
+      method: "DELETE",
+      headers: { cookie: admin.cookie },
+    });
+    const [latest] = await historyOf(saved.id, admin.cookie);
+    await request(`/api/saved-queries/${saved.id}`, {
+      method: "DELETE",
+      headers: { cookie: admin.cookie },
+    });
+
+    expect(latest).toMatchObject({ field: "sql", value: "select 2", user: null });
+    expect(
+      await db.query.savedQueryRevisions.findMany({ where: { savedQueryId: saved.id } }),
+    ).toEqual([]);
   });
 });
 

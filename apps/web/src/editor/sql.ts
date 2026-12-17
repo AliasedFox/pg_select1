@@ -45,7 +45,7 @@ import {
   placeholder,
   rectangularSelection,
 } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
+import { highlightCode, tags } from "@lezer/highlight";
 import type { CatalogTable, TargetFunction } from "@pg_select1/shared";
 
 // Keywords people write all the time, ranked above Postgres's hundreds of others, so `se` offers
@@ -344,6 +344,33 @@ const highlightStyle = HighlightStyle.define([
   },
   { tag: tags.invalid, color: "var(--destructive)" },
 ]);
+
+/**
+ * The CSS behind {@link highlightSql}'s class names, the editor's own, for SQL shown outside an
+ * editor, where CodeMirror doesn't put it on the page.
+ */
+export const SQL_HIGHLIGHT_CSS = highlightStyle.module?.getRules() ?? "";
+
+/**
+ * Splits Postgres SQL into runs of text, each with the class names the SQL editor colors it with
+ * (empty for plain text), for SQL shown read-only, as in a saved query's history. Its colors come
+ * from {@link SQL_HIGHLIGHT_CSS}. Line breaks stay in the text.
+ */
+export function highlightSql(code: string): { text: string; className: string }[] {
+  const runs: { text: string; className: string }[] = [];
+  highlightCode(
+    code,
+    PostgreSQL.language.parser.parse(code),
+    highlightStyle,
+    (text, className) => {
+      runs.push({ text, className });
+    },
+    () => {
+      runs.push({ text: "\n", className: "" });
+    },
+  );
+  return runs;
+}
 
 // Three lines and the content's padding: the editor's height when it's empty, growing from there.
 const minHeight = "calc(3 * 1.6em + 1rem)";

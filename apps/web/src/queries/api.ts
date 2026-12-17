@@ -3,6 +3,8 @@ import {
   type SavedQuery,
   savedQuery,
   savedQueryList,
+  type SavedQueryRevision,
+  savedQueryRevisionList,
   type UpdateSavedQueryRequest,
 } from "@pg_select1/shared";
 
@@ -25,12 +27,30 @@ export function createSavedQuery(input: CreateSavedQueryRequest): Promise<SavedQ
   return callApi("POST", "/api/saved-queries", savedQuery, input);
 }
 
-/** Changes a saved query's name, description, SQL, where it runs, who sees it or how it's shown. */
+/**
+ * Changes a saved query's name, description, SQL, who sees it or how it's shown, or gives one
+ * whose database was deleted another to run on.
+ */
 export function updateSavedQuery(
   id: string,
   changes: UpdateSavedQueryRequest,
 ): Promise<SavedQuery> {
   return callApi("PATCH", `/api/saved-queries/${id}`, savedQuery, changes);
+}
+
+/** Asks the API for a saved query's history, newest first. */
+export async function fetchSavedQueryRevisions(id: string): Promise<SavedQueryRevision[]> {
+  const { revisions } = await callApi(
+    "GET",
+    `/api/saved-queries/${id}/revisions`,
+    savedQueryRevisionList,
+  );
+  return revisions;
+}
+
+/** Sets a saved query's field back to its value in one revision, which adds one on top. */
+export function restoreSavedQueryRevision(id: string, revisionId: string): Promise<SavedQuery> {
+  return callApi("POST", `/api/saved-queries/${id}/revisions/${revisionId}/restore`, savedQuery);
 }
 
 /** Deletes a saved query. */

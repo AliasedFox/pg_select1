@@ -14,6 +14,7 @@ import {
   CopyPlusIcon,
   EraserIcon,
   HashIcon,
+  HistoryIcon,
   PlayIcon,
   SaveIcon,
   TableIcon,
@@ -38,6 +39,7 @@ import { sqlTableName } from "@/lib/sql";
 import { cn } from "@/lib/utils";
 import { explorePath, fetchSavedQuery, placeFor, placeOf, updateSavedQuery } from "@/queries/api";
 import { DeleteSavedQueryDialog, SaveQueryDialog, ScopeBadge } from "@/queries/SavedQueryDialogs";
+import { SavedQueryHistoryDialog } from "@/queries/SavedQueryHistoryDialog";
 import { navigate, useSearchParams } from "@/router";
 
 import {
@@ -159,8 +161,10 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * and shown as its result is now, which is how it's shown on dashboards too. A saved query is
  * opened from the address (`?query=<id>`), with its SQL in the editor, its database, or
  * Multi-database, picked and its result shown as it was saved, and run at once there. Changes to a saved query `user` can change, how it's shown
- * included, are saved over it; any other is saved as a new one. One `user` can change can be
- * deleted too, which closes it but keeps its SQL and result in the editor.
+ * included, are saved over it where it runs; on another database, or any other query, they're
+ * saved as a new one. Its history, each SQL, name, description and sharing it had, opens from
+ * beside it, where an older value is restored, a restored SQL replacing the editor's. One `user`
+ * can change can be deleted too, which closes it but keeps its SQL and result in the editor.
  *
  * Picking **Multi-database** (`?multi`) runs queries on every visible database at once, through
  * postgres_fdw, with each table written as `<database>__<schema>.<table>`. The tables listed
@@ -221,6 +225,7 @@ export function ExplorePage({ user }: { user: Me }) {
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
   const [saveDialog, setSaveDialog] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
+  const [historyDialog, setHistoryDialog] = useState(false);
   const saves = useRef(0);
   // The saved query just opened, to run once its database is picked.
   const runOnOpen = useRef<string | undefined>(undefined);
@@ -352,6 +357,10 @@ export function ExplorePage({ user }: { user: Me }) {
     sql.trim() !== savedQuery.sql ||
     placeOf(savedQuery) !== on ||
     !sameDisplay(display, savedQuery.display);
+  // Where the open saved query runs, unless its database was deleted or is hidden: it's saved
+  // over only there, so its history's SQL is all for the same database.
+  const savedPlace = savedQuery && placeOf(savedQuery);
+  const elsewhere = savedPlace !== undefined && savedPlace !== on;
 
   // The latest `start`, for the effect below, which runs once rather than on every render.
   const startLatest = useRef(start);
@@ -552,6 +561,13 @@ export function ExplorePage({ user }: { user: Me }) {
                     Only its owner or an editor can change it; save it as yours instead.
                   </span>
                 )}
+                {savedQuery.canEdit && elsewhere && (
+                  <span className="animate-fade-in text-xs text-muted-foreground">
+                    It's saved to run on{" "}
+                    {savedQuery.fdw ? "every database" : (savedQuery.database?.name ?? "another")};
+                    save it as a new query to run it here.
+                  </span>
+                )}
               </div>
             )}
             {chosenName !== null && !database && (
@@ -615,7 +631,9 @@ export function ExplorePage({ user }: { user: Me }) {
                   <IconButton
                     label="Save"
                     icon={<SaveIcon />}
-                    disabled={!unsaved || !on || !sql.trim() || saving.kind === "saving"}
+                    disabled={
+                      !unsaved || !on || elsewhere || !sql.trim() || saving.kind === "saving"
+                    }
                     onClick={saveChanges}
                   />
                 ) : null}
@@ -627,6 +645,15 @@ export function ExplorePage({ user }: { user: Me }) {
                     setSaveDialog(true);
                   }}
                 />
+                {savedQuery ? (
+                  <IconButton
+                    label="History"
+                    icon={<HistoryIcon />}
+                    onClick={() => {
+                      setHistoryDialog(true);
+                    }}
+                  />
+                ) : null}
                 {savedQuery?.canEdit ? (
                   <IconButton
                     label="Delete the saved query"
@@ -703,6 +730,22 @@ export function ExplorePage({ user }: { user: Me }) {
                   saves.current += 1;
                   setSaving({ kind: "saved", n: saves.current });
                   navigate(explorePath(picked, saved.id));
+                }}
+              />
+            )}
+
+            {/* A restored SQL replaces what's in the editor, unsaved changes and all. */}
+            {historyDialog && savedQuery && (
+              <SavedQueryHistoryDialog
+                user={user}
+                query={savedQuery}
+                onOpenChange={setHistoryDialog}
+                onRestored={(saved) => {
+                  if (saved.sql !== savedQuery.sql) {
+                    setSql(saved.sql);
+                    setSaving({ kind: "idle" });
+                  }
+                  setOpened(saved);
                 }}
               />
             )}

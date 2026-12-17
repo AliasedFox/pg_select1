@@ -1,13 +1,16 @@
-import type {
-  ChartKind,
-  createSavedQueryRequest,
-  ExplorableDatabase,
-  QueryDisplay,
-  QueryDisplayType,
-  QueryResult,
-  QueryScope,
-  SavedQuery,
-  updateSavedQueryRequest,
+import {
+  type ChartKind,
+  type createSavedQueryRequest,
+  type ExplorableDatabase,
+  type QueryDisplay,
+  type QueryDisplayType,
+  type QueryResult,
+  type QueryScope,
+  type SavedQuery,
+  type SavedQueryField,
+  savedQueryField,
+  type SavedQueryRevision,
+  type updateSavedQueryRequest,
 } from "@pg_select1/shared";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -15,7 +18,7 @@ import type { z } from "zod";
 import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
-import { savedQueries } from "../../schema";
+import { savedQueries, savedQueryRevisions } from "../../schema";
 import { findExplorableDatabase } from "../database/service";
 import { runFdwQuery } from "../explore/fdw";
 import { runQuery } from "../explore/service";
@@ -87,6 +90,66 @@ async function placeOf(
   }
   if (row.fdw || changes.databaseId === null) throw new HttpError(400, "Pick a database");
   return { fdw, databaseId: row.databaseId };
+}
+
+// Whether `changes` would run a query somewhere other than `row` does.
+function movesPlace(
+  row: { fdw: boolean; databaseId: string | null },
+  changes: { fdw?: boolean; databaseId?: string | null },
+): boolean {
+  return (
+    (changes.fdw !== undefined && changes.fdw !== row.fdw) ||
+    (changes.databaseId !== undefined && changes.databaseId !== row.databaseId)
+  );
+}
+
+// The fields of a query its history keeps, as it keeps them.
+type Tracked = Record<SavedQueryField, string | null>;
+
+function trackedOf(query: {
+  sql: string;
+  name: string;
+  description: string | null;
+  scope: QueryScope;
+}): Tracked {
+  return {
+    sql: query.sql,
+    name: query.name,
+    description: query.description,
+    scope: query.scope,
+  };
+}
+
+// Keeps in a query's history its going from `before`, `null` for a new one, to `after`: a
+// revision for each field that changed, by `user`. A new one's missing description isn't one.
+async function record(
+  tx: Pick<typeof db, "insert">,
+  savedQueryId: string,
+  before: Tracked | null,
+  after: Tracked,
+  user: SessionUser,
+): Promise<void> {
+  const changed = savedQueryField.options.filter((field) =>
+    before ? before[field] !== after[field] : after[field] !== null,
+  );
+  if (changed.length === 0) return;
+  await tx
+    .insert(savedQueryRevisions)
+    .values(
+      changed.map((field) => ({ savedQueryId, field, value: after[field], userId: user.id })),
+    );
+}
+
+// The change that sets `field` back to a value its history kept. Only a description is ever
+// kept as `null`; `description` is always there, as a request parses it, `undefined` to keep it.
+function changeTo(
+  field: SavedQueryField,
+  value: string | null,
+): z.output<typeof updateSavedQueryRequest> {
+  if (field === "sql") return { sql: value ?? "", description: undefined };
+  if (field === "name") return { name: value ?? "", description: undefined };
+  if (field === "description") return { description: value };
+  return { scope: value === "public" ? "public" : "private", description: undefined };
 }
 
 // The columns that keep `display`: a chart's kind only for a chart.
@@ -211,32 +274,39 @@ export async function createSavedQuery(
     input.folderId,
     user,
   );
-  const created = await db
-    .insert(savedQueries)
-    .values({
-      name: input.name,
-      description: input.description ?? null,
-      sql: input.sql,
-      scope: input.scope,
-      ...place,
-      ...displayColumns(input.display),
-      folderId,
-      ownerId: user.id,
-    })
-    .returning({ id: savedQueries.id })
-    .then(insertedRow);
+  const created = await db.transaction(async (tx) => {
+    const row = await tx
+      .insert(savedQueries)
+      .values({
+        name: input.name,
+        description: input.description ?? null,
+        sql: input.sql,
+        scope: input.scope,
+        ...place,
+        ...displayColumns(input.display),
+        folderId,
+        ownerId: user.id,
+      })
+      .returning()
+      .then(insertedRow);
+    await record(tx, row.id, null, trackedOf(row), user);
+    return row;
+  });
   return answer(created.id, user);
 }
 
 /**
- * Changes a saved query: its name, description, SQL, where it runs, who sees it, how its
- * result is shown or the folder it's in. Changing who sees it takes it out of its folder, unless
- * it's moved into one of its new scope at the same time.
+ * Changes a saved query: its name, description, SQL, who sees it, how its result is shown or
+ * the folder it's in, and keeps a revision in its history for each of its SQL, name,
+ * description and who sees it that changed. Changing who sees it takes it out of its folder,
+ * unless it's moved into one of its new scope at the same time. Where it runs is kept as it was
+ * saved, so its history's SQL is for the same database; only a query whose database was
+ * deleted is given another.
  *
  * @throws {HttpError} a 404 when `user` doesn't see it or a new database isn't one they can
  *   explore, a 403 when they can't change it, when someone other than its owner changes who sees
- *   it, and when a viewer shares it with everyone, a 400 when it's taken off fdw with no
- *   database, and as {@link folderFor} does for its folder.
+ *   it, and when a viewer shares it with everyone, a 400 when it would run elsewhere, or with
+ *   no database, and as {@link folderFor} does for its folder.
  */
 export async function updateSavedQuery(
   id: string,
@@ -254,11 +324,15 @@ export async function updateSavedQuery(
     }
     ensureCanShare(changes.scope, user);
   }
-  const place = await placeOf(
-    { fdw: row.fdw, databaseId: row.database?.id ?? null },
-    changes,
-    user,
-  );
+  const current = { fdw: row.fdw, databaseId: row.database?.id ?? null };
+  const placed = current.fdw || current.databaseId !== null;
+  if (placed && movesPlace(current, changes)) {
+    throw new HttpError(
+      400,
+      "A saved query keeps the database it was saved on: save it as a new query to run it elsewhere",
+    );
+  }
+  const place = placed ? current : await placeOf(current, changes, user);
   const scope = changes.scope ?? row.scope;
   const folderId = await folderFor(
     { kind: "query", scope, scopeChanged: scope !== row.scope, current: row.folderId },
@@ -266,20 +340,80 @@ export async function updateSavedQuery(
     user,
   );
 
-  // Every field is written, so `updatedAt` moves even when only where it runs changes.
-  await db
-    .update(savedQueries)
-    .set({
-      name: changes.name ?? row.name,
-      description: changes.description === undefined ? row.description : changes.description,
-      sql: changes.sql ?? row.sql,
-      scope,
-      ...place,
-      ...displayColumns(changes.display ?? displayOf(row)),
-      folderId,
-    })
-    .where(eq(savedQueries.id, id));
+  await db.transaction(async (tx) => {
+    // Its row as it is now, locked, so a change saved at the same time isn't left out of its
+    // history.
+    const [before] = await tx
+      .select()
+      .from(savedQueries)
+      .where(eq(savedQueries.id, id))
+      .for("update");
+    if (!before) throw new HttpError(404, "There's no such saved query");
+    // Every field is written, so `updatedAt` moves even when only where it runs changes.
+    const [after] = await tx
+      .update(savedQueries)
+      .set({
+        name: changes.name ?? before.name,
+        description: changes.description === undefined ? before.description : changes.description,
+        sql: changes.sql ?? before.sql,
+        scope,
+        ...place,
+        ...displayColumns(changes.display ?? displayOf(before)),
+        folderId,
+      })
+      .where(eq(savedQueries.id, id))
+      .returning();
+    if (after) await record(tx, id, trackedOf(before), trackedOf(after), user);
+  });
   return answer(id, user);
+}
+
+/**
+ * Answers a saved query's history, newest first: each value its SQL, name, description and who
+ * sees it took, who saved it and when. Whoever sees the query sees all of it, from before it was
+ * shared too.
+ *
+ * @throws {HttpError} a 404 when there's no such query, or it's someone else's private one.
+ */
+export async function listSavedQueryRevisions(
+  id: string,
+  user: SessionUser,
+): Promise<SavedQueryRevision[]> {
+  await findVisible(id, user);
+  const rows = await db.query.savedQueryRevisions.findMany({
+    where: { savedQueryId: id },
+    // Ids are UUIDv7s, so they break a tie between revisions saved together in their order.
+    orderBy: { createdAt: "desc", id: "desc" },
+    with: { user: { columns: { id: true, name: true } } },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    field: row.field,
+    value: row.value,
+    user: row.user,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+/**
+ * Sets a saved query's field back to the value it took in one revision of its history, as
+ * {@link updateSavedQuery} changes it, so the same people can, and it's kept as a new revision
+ * on top.
+ *
+ * @throws {HttpError} a 404 when there's no such query or revision of it, and as
+ *   {@link updateSavedQuery} does.
+ */
+export async function restoreSavedQueryRevision(
+  id: string,
+  revisionId: string,
+  user: SessionUser,
+): Promise<SavedQuery> {
+  await findVisible(id, user);
+  const revision = await db.query.savedQueryRevisions.findFirst({
+    where: { id: revisionId, savedQueryId: id },
+  });
+  if (!revision) throw new HttpError(404, "There's no such revision of this query");
+  return updateSavedQuery(id, changeTo(revision.field, revision.value), user);
 }
 
 /**

@@ -4,7 +4,7 @@ import { insertNewlineAndIndent } from "@codemirror/commands";
 import { indentOnInput, indentUnit } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 
-import { sqlLanguage, tablesIn } from "./sql";
+import { highlightSql, SQL_HIGHLIGHT_CSS, sqlLanguage, tablesIn } from "./sql";
 
 // Types `text` as a person would, a key at a time, with Enter for each new line.
 function typed(text: string): string {
@@ -76,4 +76,22 @@ test("finds the tables a statement reads or writes, with their schema, quoted or
   ).toEqual([customers, products, odd]);
   expect(tablesIn("select * from products", byName)).toEqual([]);
   expect(tablesIn("update public.customers set a = 1", byName)).toEqual([customers]);
+});
+
+test("highlights SQL as the editor does, keeping its text and lines", () => {
+  const sql = "select 'a', 1\n-- why\nfrom t";
+  const runs = highlightSql(sql);
+  const classOf = (text: string) => runs.find((run) => run.text === text)?.className ?? "";
+
+  expect(runs.map((run) => run.text).join("")).toBe(sql);
+  expect(classOf("select")).not.toBe("");
+  expect(classOf("from")).toBe(classOf("select"));
+  // A string and a number are both values, colored alike, unlike a keyword or a comment.
+  expect(classOf("'a'")).toBe(classOf("1"));
+  expect(classOf("'a'")).not.toBe(classOf("select"));
+  expect(classOf("-- why")).not.toBe("");
+  expect(classOf("t")).toBe("");
+  for (const name of [classOf("select"), classOf("1"), classOf("-- why")]) {
+    expect(SQL_HIGHLIGHT_CSS).toContain(`.${name}`);
+  }
 });
