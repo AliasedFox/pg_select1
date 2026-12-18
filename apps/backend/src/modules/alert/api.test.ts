@@ -7,7 +7,7 @@ import { Client } from "pg";
 import { request, signedInAs } from "../../../test/api";
 import { addTarget, createTarget } from "../../../test/mcp";
 import { db } from "../../db";
-import { alerts } from "../../schema";
+import { alertEvents, alerts } from "../../schema";
 import { checkAlerts } from "./check";
 
 function json(body: unknown, cookie: string, method = "POST"): RequestInit {
@@ -313,5 +313,55 @@ describe("checking alerts", () => {
       headers: { cookie: viewer.cookie },
     });
     expect(one.status).toBe(404);
+  });
+
+  test("answers events a page at a time, newest first, each after the last", async () => {
+    const { cookie } = await signedInAs("viewer");
+    const query = await save(cookie);
+    const created = await create(cookie, { savedQueryId: query.id });
+    // 250 events, three at a time in the same millisecond, which their ids put in order.
+    const made = await db
+      .insert(alertEvents)
+      .values(
+        Array.from({ length: 250 }, (_, index) => ({
+          alertId: created.id,
+          kind: "triggered" as const,
+          rowCount: index,
+          createdAt: new Date(Date.UTC(2026, 0, 1) + Math.floor(index / 3) * 1000),
+        })),
+      )
+      .returning({ id: alertEvents.id, createdAt: alertEvents.createdAt });
+    const newestFirst = made
+      .toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .map((event) => event.id);
+
+    async function page(search: string) {
+      const res = await request(`/api/alert-events?alertId=${created.id}${search}`, {
+        headers: { cookie },
+      });
+      expect(res.status).toBe(200);
+      return alertEventList.parse(await res.json());
+    }
+
+    // As many as it answers at once, unless asked for fewer.
+    const first = await page("");
+    expect(first.events.map((e) => e.id)).toEqual(newestFirst.slice(0, 200));
+    expect(first.next).not.toBeNull();
+
+    const seen: string[] = [];
+    let next: string | null = "";
+    while (next !== null) {
+      const answered = await page(`&limit=100${next ? `&before=${next}` : ""}`);
+      seen.push(...answered.events.map((e) => e.id));
+      next = answered.next;
+    }
+    expect(seen).toEqual(newestFirst);
+
+    for (const search of ["&before=nope", "&before=2026-01-01T00:00:00.000Z_nope", "&limit=201"]) {
+      const res = await request(`/api/alert-events?alertId=${created.id}${search}`, {
+        headers: { cookie },
+      });
+      expect(res.status).toBe(400);
+    }
   });
 });

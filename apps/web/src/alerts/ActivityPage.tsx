@@ -1,6 +1,9 @@
-import { type MouseEvent } from "react";
+import type { AlertEventList } from "@pg_select1/shared";
+import { type MouseEvent, useEffect, useState } from "react";
 
 import { Loading } from "@/components/Loading";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -9,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { describeError } from "@/lib/api";
 import { useLoaded } from "@/lib/loaded";
 import { cn } from "@/lib/utils";
 import { explorePath } from "@/queries/api";
@@ -19,13 +23,54 @@ import { Dot } from "./Dot";
 import { EVENT_KINDS, formatTime, rowsLabel } from "./labels";
 
 /**
- * Lists what the alerts the signed-in user sees did, newest first, up to the latest 200, each
- * with whether its alert is private or public: each time one triggered, with how many rows its query returned, resolved, or its query started
- * failing, with the error. Clicking one opens its alert's saved query in the explorer, when the
- * user sees it. Opened from the bell in the header.
+ * Lists what the alerts the signed-in user sees did, newest first, each with whether its alert
+ * is private or public: each time one triggered, with how many rows its query returned, resolved,
+ * or its query started failing, with the error. It loads the latest 200, then 100 more each time
+ * it's scrolled near its end, until there are none left. Clicking one opens its alert's saved
+ * query in the explorer, when the user sees it. Opened from the bell in the header.
  */
 export function ActivityPage() {
-  const events = useLoaded(fetchAlertEvents);
+  const first = useLoaded(fetchAlertEvents);
+  // The pages loaded after the first, as the list was scrolled to its end.
+  const [later, setLater] = useState<AlertEventList[]>([]);
+  const [more, setMore] = useState<
+    { kind: "idle" } | { kind: "loading" } | { kind: "failed"; message: string }
+  >({ kind: "idle" });
+  // What's at the end of the list, to see it come near.
+  const [end, setEnd] = useState<HTMLDivElement | null>(null);
+
+  const pages = first.kind === "loaded" ? [first.value, ...later] : [];
+  const events = pages.flatMap((page) => page.events);
+  const firstCount = pages[0]?.events.length ?? 0;
+  const next = pages.at(-1)?.next ?? null;
+  const idle = more.kind === "idle";
+
+  // Loads the next page once the end of the list comes near, and the one after as soon as that's
+  // in, if the end is still near, as on a tall screen.
+  useEffect(() => {
+    if (!end || !next || !idle) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        setMore({ kind: "loading" });
+        fetchAlertEvents(next).then(
+          (page) => {
+            setLater((loaded) => [...loaded, page]);
+            setMore({ kind: "idle" });
+          },
+          (error: unknown) => {
+            setMore({ kind: "failed", message: describeError(error) });
+          },
+        );
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(end);
+    return () => {
+      observer.disconnect();
+    };
+  }, [end, next, idle]);
 
   return (
     <div className="grid gap-4">
@@ -35,18 +80,18 @@ export function ActivityPage() {
           Each time an alert triggered, resolved or failed, newest first.
         </p>
       </div>
-      {events.kind === "failed" && (
+      {first.kind === "failed" && (
         <p role="alert" className="animate-fade-in text-sm text-destructive">
-          Couldn't load the activity: {events.message}
+          Couldn't load the activity: {first.message}
         </p>
       )}
-      {events.kind === "loading" && <Loading />}
-      {events.kind === "loaded" && events.value.length === 0 && (
+      {first.kind === "loading" && <Loading />}
+      {first.kind === "loaded" && events.length === 0 && (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           Nothing yet. Alerts show up here when they trigger.
         </div>
       )}
-      {events.kind === "loaded" && events.value.length > 0 && (
+      {events.length > 0 && (
         <div className="rounded-lg border">
           <Table className="min-w-xl table-fixed">
             <TableHeader>
@@ -58,13 +103,17 @@ export function ActivityPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {events.value.map((event) => {
+              {events.map((event, index) => {
                 const kind = EVENT_KINDS[event.kind];
                 const href = event.savedQuery && explorePath(undefined, event.savedQuery.id);
                 return (
                   <TableRow
                     key={event.id}
-                    className={cn(href && "cursor-pointer")}
+                    // Those that come in as the list is scrolled fade in; the first are the page's.
+                    className={cn(
+                      index >= firstCount && "animate-fade-in",
+                      href && "cursor-pointer",
+                    )}
                     onClick={() => {
                       if (href) navigate(href);
                     }}
@@ -130,6 +179,28 @@ export function ActivityPage() {
               })}
             </TableBody>
           </Table>
+          <div ref={setEnd} />
+        </div>
+      )}
+      {more.kind === "loading" && (
+        <div className="flex animate-fade-in justify-center">
+          <Spinner className="size-5 text-muted-foreground" />
+        </div>
+      )}
+      {more.kind === "failed" && (
+        <div className="flex animate-fade-in flex-wrap items-center justify-center gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            Couldn't load more of the activity: {more.message}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setMore({ kind: "idle" });
+            }}
+          >
+            Try again
+          </Button>
         </div>
       )}
     </div>

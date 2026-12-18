@@ -1,4 +1,4 @@
-import { createAlertRequest, updateAlertRequest } from "@pg_select1/shared";
+import { ALERT_EVENT_LIMIT, createAlertRequest, updateAlertRequest } from "@pg_select1/shared";
 import { z } from "zod";
 
 import { type Endpoint, parseRequest, readBody } from "../../endpoint";
@@ -6,6 +6,7 @@ import {
   createAlert,
   deleteAlert,
   getAlert,
+  alertEventCursor,
   listAlertEvents,
   listAlerts,
   updateAlert,
@@ -19,12 +20,21 @@ const listQuery = z.object({
   savedQueryId: z.uuid({ message: "There's no such saved query" }).optional(),
 });
 
-const eventsQuery = z.object({ alertId: alertId.optional() });
+const eventsQuery = z.object({
+  alertId: alertId.optional(),
+  before: alertEventCursor.optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ALERT_EVENT_LIMIT, { message: `Ask for at most ${ALERT_EVENT_LIMIT} events at once` })
+    .optional(),
+});
 
 /**
  * Alerts, for anyone signed in: listing the ones they see (every public one and their own
  * private ones), all of them or those on one saved query, making one on a saved query, changing it, deleting it, and the events of their
- * state changing, newest first. Viewers make private alerts only; editors and admins can also
+ * state changing, newest first, a page at a time. Viewers make private alerts only; editors and admins can also
  * share them with everyone and change any public one.
  */
 export const endpoints: Endpoint[] = [
@@ -80,8 +90,7 @@ export const endpoints: Endpoint[] = [
     path: "/api/alert-events",
     access: "user",
     handler: async (c, user) => {
-      const { alertId: id } = parseRequest(eventsQuery, c.req.query());
-      return c.json({ events: await listAlertEvents(user, id) });
+      return c.json(await listAlertEvents(user, parseRequest(eventsQuery, c.req.query())));
     },
   },
 ];

@@ -1020,11 +1020,23 @@ export const alertEvent = z.object({
 /** An alert's event, as {@link alertEvent} parses it. */
 export type AlertEvent = z.infer<typeof alertEvent>;
 
-/** The most events `GET /api/alert-events` answers, newest first. */
+/**
+ * The most events `GET /api/alert-events` answers at once, newest first: how many it answers
+ * unless asked for fewer with `limit`.
+ */
 export const ALERT_EVENT_LIMIT = 200;
 
-/** What `GET /api/alert-events` answers: the latest events of the alerts the caller sees. */
-export const alertEventList = z.object({ events: z.array(alertEvent) });
+/**
+ * What `GET /api/alert-events` answers: the latest events of the alerts the caller sees, and
+ * `next`, to pass as `before` for the ones before them, `null` when there are none.
+ */
+export const alertEventList = z.object({
+  events: z.array(alertEvent),
+  next: z.string().nullable(),
+});
+
+/** A page of alert events, as {@link alertEventList} parses it. */
+export type AlertEventList = z.infer<typeof alertEventList>;
 
 /**
  * How often the API can read every database's catalog again, for the SQL editor to complete,

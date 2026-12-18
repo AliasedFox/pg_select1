@@ -1,6 +1,13 @@
-import { alert, alertEvent, createAlertRequest, updateAlertRequest } from "@pg_select1/shared";
+import {
+  alert,
+  ALERT_EVENT_LIMIT,
+  alertEventList,
+  createAlertRequest,
+  updateAlertRequest,
+} from "@pg_select1/shared";
 import { z } from "zod";
 
+import { parseRequest } from "../../endpoint";
 import { type McpTools, register, tool } from "../../mcp";
 import { folderPath, folderPaths, folderToPutIn, located, withFolder } from "../folder/mcp";
 import { listFolders } from "../folder/service";
@@ -8,6 +15,7 @@ import {
   createAlert,
   deleteAlert,
   getAlert,
+  alertEventCursor,
   listAlertEvents,
   listAlerts,
   updateAlert,
@@ -132,12 +140,34 @@ export const tools: McpTools = (server, user) => {
       title: "List alert events",
       description:
         "Lists the latest events of the alerts you see, or of one with `alertId`, newest " +
-        "first, up to 200: each time one triggered, with how many rows its query answered, " +
-        "resolved, or its query started failing, with the error.",
-      inputSchema: z.object({ alertId: alertId.optional() }),
-      outputSchema: z.object({ events: z.array(alertEvent) }),
+        "first: each time one triggered, with how many rows its query answered, resolved, or " +
+        `its query started failing, with the error. It answers ${ALERT_EVENT_LIMIT} at most at ` +
+        "a time, fewer with `limit`; `next` is where the ones before them start, to pass as " +
+        "`before` for those, and `null` when there are no more.",
+      inputSchema: z.object({
+        alertId: alertId.optional(),
+        before: z
+          .string()
+          .optional()
+          .describe(
+            "`next` from the page before, for the events before it; the latest if not given",
+          ),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(ALERT_EVENT_LIMIT)
+          .optional()
+          .describe(`How many events to answer at most; ${ALERT_EVENT_LIMIT} if not given`),
+      }),
+      outputSchema: alertEventList,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ alertId: id }) => ({ events: await listAlertEvents(user, id) }),
+    async ({ alertId: id, before, limit }) =>
+      listAlertEvents(user, {
+        alertId: id,
+        before: before === undefined ? undefined : parseRequest(alertEventCursor, before),
+        limit,
+      }),
   );
 };

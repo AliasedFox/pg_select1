@@ -1,5 +1,6 @@
 import {
   type Alert,
+  ALERT_EVENT_LIMIT,
   type AlertEvent,
   createAlertRequest,
   updateAlertRequest,
@@ -633,6 +634,31 @@ export const alertEvents: AlertEvent[] = [
   },
 ];
 
+/**
+ * Answers `GET /api/alert-events` with `count` events, made from {@link alertEvents} an hour
+ * apart, a page at a time as the API does, for `server.use()` or `msw.use()`. Its cursors are
+ * where the next page starts in them.
+ */
+export function manyAlertEvents(count: number) {
+  const events = Array.from({ length: count }, (_, index): AlertEvent => {
+    const event = alertEvents[index % alertEvents.length]!;
+    return {
+      ...event,
+      id: `0199a1b2-0000-7000-8000-${String(index).padStart(12, "0")}`,
+      createdAt: new Date(Date.parse("2026-01-10T09:15:00.000Z") - index * 3_600_000).toISOString(),
+    };
+  });
+  return http.get("/api/alert-events", ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const start = Number(params.get("before") ?? 0);
+    const end = Math.min(start + Number(params.get("limit") ?? ALERT_EVENT_LIMIT), count);
+    return HttpResponse.json({
+      events: events.slice(start, end),
+      next: end < count ? String(end) : null,
+    });
+  });
+}
+
 /** pg_select1's settings as `GET /api/settings` answers them by default: the defaults. */
 export const settings: Settings = { catalogRefreshMinutes: 15 };
 
@@ -835,7 +861,7 @@ export const handlers = [
     return HttpResponse.json({ ...existing, ...changes, updatedAt: "2026-01-10T09:00:00.000Z" });
   }),
   http.delete("/api/alerts/:id", () => new HttpResponse(null, { status: 204 })),
-  http.get("/api/alert-events", () => HttpResponse.json({ events: alertEvents })),
+  http.get("/api/alert-events", () => HttpResponse.json({ events: alertEvents, next: null })),
   http.get("/api/databases", () => HttpResponse.json({ databases })),
   http.post("/api/databases", async ({ request }) => {
     const { password, fdwHostOverride, fdwPortOverride, ...body } = createDatabaseRequest.parse(
