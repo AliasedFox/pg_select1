@@ -154,6 +154,29 @@ describe("alerts", () => {
     expect(sharing.status).toBe(403);
   });
 
+  test("lists those on one saved query, as the caller sees them", async () => {
+    const editor = await signedInAs("editor");
+    const viewer = await signedInAs("viewer");
+    const shared = await save(editor.cookie, { scope: "public" });
+    const other = await save(editor.cookie, { scope: "public" });
+    const mine = await create(editor.cookie, { savedQueryId: shared.id });
+    const ours = await create(editor.cookie, { savedQueryId: shared.id, scope: "public" });
+    await create(editor.cookie, { savedQueryId: other.id, scope: "public" });
+
+    const on = async (cookie: string) => {
+      const res = await request(`/api/alerts?savedQueryId=${shared.id}`, { headers: { cookie } });
+      expect(res.status).toBe(200);
+      return alertList.parse(await res.json()).alerts.map((a) => a.id);
+    };
+    expect((await on(editor.cookie)).toSorted()).toEqual([mine.id, ours.id].toSorted());
+    expect(await on(viewer.cookie)).toEqual([ours.id]);
+
+    const wrong = await request("/api/alerts?savedQueryId=nope", {
+      headers: { cookie: editor.cookie },
+    });
+    expect(wrong.status).toBe(400);
+  });
+
   test("can't run someone else's private query", async () => {
     const editor = await signedInAs("editor");
     const other = await signedInAs("editor");

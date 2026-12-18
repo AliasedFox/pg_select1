@@ -44,7 +44,8 @@ import type { Loaded } from "@/lib/loaded";
 import { createAlert, deleteAlert, updateAlert } from "./api";
 import { CONDITION_LABELS, INTERVAL_LABELS } from "./labels";
 
-interface Fields {
+/** What {@link AlertForm} asks for: an alert's name, who sees it, its query and when it runs. */
+export interface AlertFields {
   name: string;
   scope: QueryScope;
   savedQueryId: string;
@@ -52,25 +53,34 @@ interface Fields {
   triggerWhen: AlertCondition;
 }
 
-// An alert's name, its query, how often it runs, when it triggers and who sees it. `canShare` is
-// false for a viewer, and without `showScope`, as for someone else's alert, who sees it isn't
-// shown. A public alert runs only a public query, so only those are listed for one.
-function AlertForm({
+/**
+ * Asks for an alert's name, its query, how often it runs, when it triggers and who sees it, and
+ * hands them to `onSubmit`, showing why when that throws. `canShare` is false for a viewer, and
+ * without `showScope`, as for someone else's alert, who sees it isn't shown. A public alert runs
+ * only a public query, so only those of `queries` are listed for one. With `query` instead, the
+ * alert runs that one, so no other is asked for, and it's shared only when that query is public. With `onCancel`, a
+ * Cancel button beside the submit one calls it.
+ */
+export function AlertForm({
   initial,
   queries,
+  query,
   canShare,
   showScope,
   label,
   submitLabel,
   onSubmit,
+  onCancel,
 }: {
-  initial: Fields;
-  queries: Loaded<SavedQuery[]>;
+  initial: AlertFields;
+  queries?: Loaded<SavedQuery[]>;
+  query?: SavedQuery;
   canShare: boolean;
   showScope: boolean;
   label: string;
   submitLabel: string;
-  onSubmit: (fields: Fields) => Promise<void>;
+  onSubmit: (fields: AlertFields) => Promise<void>;
+  onCancel?: () => void;
 }) {
   const id = useId();
   const [fields, setFields] = useState(initial);
@@ -78,8 +88,10 @@ function AlertForm({
   const [busy, setBusy] = useState(false);
 
   const shared = fields.scope === "public";
-  const all = queries.kind === "loaded" ? queries.value : [];
+  const all = query ? [query] : queries?.kind === "loaded" ? queries.value : [];
   const list = shared ? all.filter((q) => q.scope === "public") : all;
+  // Its one query is private, so it can't be shared.
+  const privateQuery = query?.scope === "private";
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -112,34 +124,38 @@ function AlertForm({
           }}
         />
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor={`${id}-query`}>Saved query</Label>
-        <Select
-          value={fields.savedQueryId}
-          onValueChange={(savedQueryId) => {
-            setFields({ ...fields, savedQueryId });
-          }}
-        >
-          <SelectTrigger id={`${id}-query`} className="w-full">
-            <SelectValue placeholder={queries.kind === "loading" ? "Loading…" : "Choose a query"} />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {list.map((query) => (
-              <SelectItem key={query.id} value={query.id}>
-                {query.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {queries.kind === "loaded" && list.length === 0 && (
-          <p className="animate-fade-in text-xs text-muted-foreground">
-            {shared
-              ? "No public saved queries yet. A public alert runs only a public query."
-              : "No saved queries yet. Save one from the explorer first."}
-          </p>
-        )}
-        {queries.kind === "failed" && <FormError message={queries.message} />}
-      </div>
+      {queries && !query && (
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-query`}>Saved query</Label>
+          <Select
+            value={fields.savedQueryId}
+            onValueChange={(savedQueryId) => {
+              setFields({ ...fields, savedQueryId });
+            }}
+          >
+            <SelectTrigger id={`${id}-query`} className="w-full">
+              <SelectValue
+                placeholder={queries.kind === "loading" ? "Loading…" : "Choose a query"}
+              />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {list.map((option) => (
+                <SelectItem key={option.id} value={option.id}>
+                  {option.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {queries.kind === "loaded" && list.length === 0 && (
+            <p className="animate-fade-in text-xs text-muted-foreground">
+              {shared
+                ? "No public saved queries yet. A public alert runs only a public query."
+                : "No saved queries yet. Save one from the explorer first."}
+            </p>
+          )}
+          {queries.kind === "failed" && <FormError message={queries.message} />}
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor={`${id}-interval`}>Run</Label>
@@ -190,19 +206,21 @@ function AlertForm({
             <p className="text-xs text-muted-foreground">
               {!canShare && !shared
                 ? "Only editors and admins can share alerts with everyone."
-                : shared
-                  ? "Everyone signed in sees it and what it finds, and editors and admins can change it. It runs only a public query."
-                  : "Only you see it."}
+                : privateQuery && !shared
+                  ? "Only you see it. Only a public query's alert can be shared with everyone."
+                  : shared
+                    ? "Everyone signed in sees it and what it finds, and editors and admins can change it. It runs only a public query."
+                    : "Only you see it."}
             </p>
           </div>
           <Switch
             id={`${id}-scope`}
             checked={shared}
-            disabled={!canShare && !shared}
+            disabled={(!canShare || privateQuery) && !shared}
             onCheckedChange={(checked) => {
-              const query = all.find((q) => q.id === fields.savedQueryId);
+              const picked = all.find((q) => q.id === fields.savedQueryId);
               // A private query can't be a public alert's, so it's picked again.
-              const keep = !checked || query?.scope === "public";
+              const keep = !checked || picked?.scope === "public";
               setFields({
                 ...fields,
                 scope: checked ? "public" : "private",
@@ -213,7 +231,12 @@ function AlertForm({
         </div>
       )}
       <FormError message={error} />
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {onCancel && (
+          <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
         <Button type="submit" disabled={busy}>
           {busy ? "Saving…" : submitLabel}
         </Button>

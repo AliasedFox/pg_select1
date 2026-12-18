@@ -1,4 +1,4 @@
-import type { Alert, AlertState, Me, QueryScope, SavedQuery } from "@pg_select1/shared";
+import type { Alert, Me, QueryScope, SavedQuery } from "@pg_select1/shared";
 import { BellIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
@@ -29,7 +29,7 @@ import { navigate } from "@/router";
 import { DeleteAlertDialog, EditAlertDialog, NewAlertDialog } from "./AlertDialogs";
 import { fetchAlerts } from "./api";
 import { Dot } from "./Dot";
-import { CONDITION_LABELS, formatTime, intervalLabel } from "./labels";
+import { CONDITION_LABELS, formatTime, intervalLabel, STATES } from "./labels";
 
 // The one dialog open at a time.
 type Open =
@@ -37,15 +37,6 @@ type Open =
   | { kind: "new" }
   | { kind: "edit"; alert: Alert }
   | { kind: "delete"; alert: Alert };
-
-// What an alert's state says, and the color of its dot: red for what needs looking at, green
-// for what's fine, grey for an alert not run yet.
-const states: Record<AlertState | "pending", { label: string; dot: string }> = {
-  triggered: { label: "Triggered", dot: "bg-destructive" },
-  ok: { label: "OK", dot: "bg-success" },
-  error: { label: "Failed", dot: "bg-destructive" },
-  pending: { label: "Not run yet", dot: "bg-muted-foreground/40" },
-};
 
 // An alert's saved query, linking to it in the explorer when the signed-in user sees it.
 function QueryLink({ alert, query }: { alert: Alert; query: SavedQuery | undefined }) {
@@ -96,7 +87,7 @@ function AlertsTable({
       </TableHeader>
       <TableBody>
         {alerts.map((alert) => {
-          const state = states[alert.state ?? "pending"];
+          const state = STATES[alert.state ?? "pending"];
           return (
             <TableRow key={alert.id} className={cn(fresh.has(alert.id) && "animate-fade-in")}>
               <TableCell className="break-words whitespace-normal">

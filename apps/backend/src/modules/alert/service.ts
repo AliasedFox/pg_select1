@@ -100,10 +100,16 @@ async function answer(id: string, user: SessionUser): Promise<Alert> {
   return alert;
 }
 
-/** Answers the alerts `user` sees, by name: every public one, and their private ones. */
-export async function listAlerts(user: SessionUser): Promise<Alert[]> {
+/**
+ * Answers the alerts `user` sees, by name: every public one, and their private ones. With
+ * `savedQueryId`, only those that run that saved query.
+ */
+export async function listAlerts(user: SessionUser, savedQueryId?: string): Promise<Alert[]> {
   const rows = await db.query.alerts.findMany({
-    where: { OR: [{ scope: "public" }, { ownerId: user.id }] },
+    where: {
+      OR: [{ scope: "public" }, { ownerId: user.id }],
+      ...(savedQueryId ? { savedQueryId } : {}),
+    },
     orderBy: { name: "asc" },
     with: withOwner,
   });

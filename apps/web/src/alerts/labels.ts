@@ -3,6 +3,7 @@ import {
   type AlertCondition,
   type AlertEventKind,
   type AlertIntervalMinutes,
+  type AlertState,
 } from "@pg_select1/shared";
 
 /** How often an alert runs, in words, by its minutes. */
@@ -26,6 +27,17 @@ export function intervalLabel(minutes: number): string {
   const known = ALERT_INTERVAL_MINUTES.find((m) => m === minutes);
   return known ? INTERVAL_LABELS[known] : `Every ${minutes} minutes`;
 }
+
+/**
+ * What an alert's state says, and the color of its dot: red for what needs looking at, green for
+ * what's fine, grey for an alert not run yet.
+ */
+export const STATES: Record<AlertState | "pending", { label: string; dot: string }> = {
+  triggered: { label: "Triggered", dot: "bg-destructive" },
+  ok: { label: "OK", dot: "bg-success" },
+  error: { label: "Failed", dot: "bg-destructive" },
+  pending: { label: "Not run yet", dot: "bg-muted-foreground/40" },
+};
 
 /**
  * What an alert's event says happened, and the color of its dot: red for triggered or failed,

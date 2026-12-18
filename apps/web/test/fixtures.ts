@@ -782,7 +782,12 @@ export const handlers = [
     });
   }),
   http.delete("/api/dashboards/:id", () => new HttpResponse(null, { status: 204 })),
-  http.get("/api/alerts", () => HttpResponse.json({ alerts })),
+  http.get("/api/alerts", ({ request }) => {
+    const savedQueryId = new URL(request.url).searchParams.get("savedQueryId");
+    return HttpResponse.json({
+      alerts: savedQueryId ? alerts.filter((a) => a.savedQueryId === savedQueryId) : alerts,
+    });
+  }),
   http.post("/api/alerts", async ({ request }) => {
     const body = createAlertRequest.parse(await request.json());
     const query = savedQueries.find((q) => q.id === body.savedQueryId);
