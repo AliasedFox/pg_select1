@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  alert,
   database,
   dashboard,
   errorResponse,
@@ -352,6 +353,51 @@ describe("what's in a folder", () => {
       scope: "public",
       folderId: shared.id,
     });
+  });
+
+  test("an alert is made in a folder, moved, shared out of it, and keeps its folder", async () => {
+    const editor = await signedInAs("editor");
+    const watch = await make(editor.cookie, { kind: "alert" });
+    const nightly = await make(editor.cookie, { kind: "alert", parentId: watch.id });
+    const queries = await make(editor.cookie);
+    const query = savedQuery.parse(
+      await (await saveQuery(editor.cookie, { scope: "public" })).json(),
+    );
+    const create = (folderId: string) =>
+      request(
+        "/api/alerts",
+        json(
+          {
+            name: "Stuck orders",
+            savedQueryId: query.id,
+            intervalMinutes: 60,
+            triggerWhen: "rows",
+            folderId,
+          },
+          editor.cookie,
+        ),
+      );
+
+    const made = alert.parse(await (await create(watch.id)).json());
+    const otherKind = await create(queries.id);
+    const moved = await request(
+      `/api/alerts/${made.id}`,
+      json({ folderId: nightly.id }, editor.cookie, "PATCH"),
+    );
+    const refused = await remove(nightly.id, editor.cookie);
+    const shared = await request(
+      `/api/alerts/${made.id}`,
+      json({ scope: "public" }, editor.cookie, "PATCH"),
+    );
+    const emptied = await remove(nightly.id, editor.cookie);
+
+    expect(made.folderId).toBe(watch.id);
+    expect(otherKind.status).toBe(400);
+    expect(await errorOf(otherKind)).toBe("That folder is for queries, not alerts");
+    expect(alert.parse(await moved.json()).folderId).toBe(nightly.id);
+    expect(refused.status).toBe(409);
+    expect(alert.parse(await shared.json())).toMatchObject({ scope: "public", folderId: null });
+    expect(emptied.status).toBe(204);
   });
 
   test("a viewer can't put something in a public folder", async () => {

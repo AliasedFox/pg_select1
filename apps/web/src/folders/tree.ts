@@ -1,7 +1,7 @@
 import type { Folder } from "@pg_select1/shared";
 import type { CSSProperties } from "react";
 
-/** A saved query or a dashboard, as far as folders go: what it's called and the folder it's in. */
+/** A saved query, a dashboard or an alert, as far as folders go: what it's called and its folder. */
 export interface Filed {
   id: string;
   name: string;
@@ -101,7 +101,7 @@ export function destinationsOf(folders: readonly Folder[], moving?: Folder): Des
 }
 
 /**
- * Whether a saved query or dashboard has anywhere to move: out of its folder, or into one of
+ * Whether a saved query, dashboard or alert has anywhere to move: out of its folder, or into one of
  * `folders`, of its kind and scope, that the signed-in user can put things in.
  */
 export function canMove(folders: readonly Folder[], item: Filed): boolean {

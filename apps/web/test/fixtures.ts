@@ -491,7 +491,8 @@ export const dashboardSummaries: DashboardSummary[] = dashboards.map(
 
 /**
  * The folders `GET /api/folders` answers by default, by name, each empty: for queries, a public
- * one with another in it and the admin's own private one; for dashboards, a public one.
+ * one with another in it and the admin's own private one; for dashboards and for alerts, a
+ * public one each.
  */
 export const folders: Folder[] = [
   {
@@ -538,6 +539,17 @@ export const folders: Folder[] = [
     createdAt: "2026-01-03T12:00:00.000Z",
     updatedAt: "2026-01-03T12:00:00.000Z",
   },
+  {
+    id: "0199a1b2-0000-7000-8000-0000000000f5",
+    name: "Billing",
+    kind: "alert",
+    scope: "public",
+    parentId: null,
+    owner: { id: admin.id, name: admin.name },
+    canEdit: true,
+    createdAt: "2026-01-03T13:00:00.000Z",
+    updatedAt: "2026-01-03T13:00:00.000Z",
+  },
 ];
 
 /**
@@ -556,6 +568,7 @@ export const alerts: Alert[] = [
     state: "triggered",
     lastRunAt: "2026-01-10T09:15:00.000Z",
     lastError: null,
+    folderId: null,
     owner: { id: admin.id, name: admin.name },
     canEdit: true,
     createdAt: "2026-01-09T09:00:00.000Z",
@@ -572,6 +585,7 @@ export const alerts: Alert[] = [
     state: "error",
     lastRunAt: "2026-01-10T00:00:00.000Z",
     lastError: 'relation "invoices" does not exist',
+    folderId: null,
     owner: { id: "0199a1b2-0000-7000-8000-000000000002", name: "Eddie Editor" },
     canEdit: true,
     createdAt: "2026-01-08T09:00:00.000Z",

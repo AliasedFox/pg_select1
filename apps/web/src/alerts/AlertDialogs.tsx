@@ -58,7 +58,8 @@ export interface AlertFields {
  * hands them to `onSubmit`, showing why when that throws. `canShare` is false for a viewer, and
  * without `showScope`, as for someone else's alert, who sees it isn't shown. A public alert runs
  * only a public query, so only those of `queries` are listed for one. With `query` instead, the
- * alert runs that one, so no other is asked for, and it's shared only when that query is public. With `onCancel`, a
+ * alert runs that one, so no other is asked for, and it's shared only when that query is
+ * public. One `inFolder` leaves it when who sees it changes, which it says. With `onCancel`, a
  * Cancel button beside the submit one calls it.
  */
 export function AlertForm({
@@ -67,6 +68,7 @@ export function AlertForm({
   query,
   canShare,
   showScope,
+  inFolder = false,
   label,
   submitLabel,
   onSubmit,
@@ -77,6 +79,7 @@ export function AlertForm({
   query?: SavedQuery;
   canShare: boolean;
   showScope: boolean;
+  inFolder?: boolean;
   label: string;
   submitLabel: string;
   onSubmit: (fields: AlertFields) => Promise<void>;
@@ -212,6 +215,11 @@ export function AlertForm({
                     ? "Everyone signed in sees it and what it finds, and editors and admins can change it. It runs only a public query."
                     : "Only you see it."}
             </p>
+            {inFolder && fields.scope !== initial.scope && (
+              <p className="animate-fade-in text-xs text-muted-foreground">
+                It moves out of its folder, to the top.
+              </p>
+            )}
           </div>
           <Switch
             id={`${id}-scope`}
@@ -332,6 +340,7 @@ export function EditAlertDialog({
           queries={queries}
           canShare={user.role !== "viewer"}
           showScope={isOwner}
+          inFolder={alert.folderId !== null}
           label={title}
           submitLabel="Save"
           onSubmit={async ({ scope, ...fields }) => {

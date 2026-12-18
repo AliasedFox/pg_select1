@@ -48,8 +48,8 @@ const chartKinds = ["bar", "line", "area", "pie"] as const;
 /** The fields of a saved query its history keeps: its SQL, name, description and who sees it. */
 const savedQueryFields = ["sql", "name", "description", "scope"] as const;
 
-/** What a folder holds: saved queries, or dashboards. */
-const folderKinds = ["query", "dashboard"] as const;
+/** What a folder holds: saved queries, dashboards, or alerts. */
+const folderKinds = ["query", "dashboard", "alert"] as const;
 
 /** What happened to a database's foreign tables in `pg_select1_fdw`: built, or dropped. */
 const fdwActions = ["build", "drop"] as const;
@@ -203,10 +203,10 @@ export const databases = snakeCase.table(
 );
 
 /**
- * A folder of saved queries or of dashboards, as `kind` says, in another folder of the same kind
+ * A folder of saved queries, of dashboards or of alerts, as `kind` says, in another folder of the same kind
  * and scope (`parentId`), or at the top. Who sees it and who can change it go as for what it
  * holds, and its scope is set as it's made, never changed: a private folder holds only its
- * owner's private queries or dashboards, and a public one only public ones. Only an empty one
+ * owner's private queries, dashboards or alerts, and a public one only public ones. Only an empty one
  * is deleted, so deleting a folder never takes what's in it; were one deleted all the same, what
  * was in it would go to the top.
  */
@@ -397,7 +397,8 @@ export const fdwBuilds = snakeCase.table(
  * rows or none, as `triggerWhen` says. `state` is how its last run went, `null` until it first
  * runs, and goes back to `null` when its query or condition changes. Who sees it and who can
  * change it go as for a saved query, and so does what happens to it when its owner is deleted;
- * a public one runs only public queries. Deleting its query deletes it.
+ * a public one runs only public queries. Like a saved query, it's in a folder of alerts of its
+ * scope, or at the top. Deleting its query deletes it.
  */
 export const alerts = snakeCase.table(
   "alerts",
@@ -411,6 +412,7 @@ export const alerts = snakeCase.table(
     state: text({ enum: alertStates }),
     lastRunAt: at(),
     lastError: text(),
+    folderId: uuid(),
     ownerId: uuid(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -418,7 +420,9 @@ export const alerts = snakeCase.table(
   (t) => [
     index("alerts_owner_id_idx").on(t.ownerId),
     index("alerts_saved_query_id_idx").on(t.savedQueryId),
+    index("alerts_folder_id_idx").on(t.folderId),
     references("alerts_owner_id_fkey", t.ownerId, users.id, "set null"),
+    references("alerts_folder_id_fkey", t.folderId, folders.id, "set null"),
     references("alerts_saved_query_id_fkey", t.savedQueryId, savedQueries.id, "cascade"),
     oneOf("alerts", "scope", queryScopes),
     oneOf("alerts", "trigger_when", alertConditions),

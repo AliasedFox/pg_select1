@@ -11,7 +11,7 @@ import type { z } from "zod";
 import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
-import { dashboards, folders, savedQueries } from "../../schema";
+import { alerts, dashboards, folders, savedQueries } from "../../schema";
 
 interface FolderRow {
   id: string;
@@ -29,7 +29,11 @@ interface FolderRow {
 const withOwner = { owner: { columns: { id: true, name: true } } } as const;
 
 // How each kind of folder names what it holds, in messages.
-const holds: Record<FolderKind, string> = { query: "queries", dashboard: "dashboards" };
+const holds: Record<FolderKind, string> = {
+  query: "queries",
+  dashboard: "dashboards",
+  alert: "alerts",
+};
 
 // As for what it holds: a private folder is its owner's alone, a public one everyone's.
 function canSee(row: FolderRow, user: SessionUser): boolean {
@@ -95,7 +99,7 @@ async function findTarget(
 }
 
 /**
- * Answers the folder a saved query or dashboard goes in once it's changed: `requested` when it's
+ * Answers the folder a saved query, dashboard or alert goes in once it's changed: `requested` when it's
  * given, a folder of `kind` and of the scope it will have that `user` can put things in, or
  * `null` for the top. Without one, it stays in its folder, `current`, unless its scope changes,
  * which takes it out, since a folder holds only what's of its own scope.
@@ -113,7 +117,7 @@ export async function folderFor(
   return (await findTarget(requested, item.kind, item.scope, user)).id;
 }
 
-/** Answers the folders `user` sees, of both kinds, by name: every public one, and their own. */
+/** Answers the folders `user` sees, of every kind, by name: every public one, and their own. */
 export async function listFolders(user: SessionUser): Promise<Folder[]> {
   const rows = await db.query.folders.findMany({
     where: { OR: [{ scope: "public" }, { ownerId: user.id }] },
@@ -226,13 +230,12 @@ export async function deleteFolder(id: string, user: SessionUser): Promise<void>
   await db.transaction(async (tx) => {
     // Its row is locked first, so nothing goes in it while it's checked.
     await tx.select({ id: folders.id }).from(folders).where(eq(folders.id, id)).for("update");
-    const [[subfolders], [held]] = await Promise.all([
+    const held = { query: savedQueries, dashboard: dashboards, alert: alerts }[row.kind];
+    const [[subfolders], [items]] = await Promise.all([
       tx.select({ n: count() }).from(folders).where(eq(folders.parentId, id)),
-      row.kind === "query"
-        ? tx.select({ n: count() }).from(savedQueries).where(eq(savedQueries.folderId, id))
-        : tx.select({ n: count() }).from(dashboards).where(eq(dashboards.folderId, id)),
+      tx.select({ n: count() }).from(held).where(eq(held.folderId, id)),
     ]);
-    if ((subfolders?.n ?? 0) > 0 || (held?.n ?? 0) > 0) {
+    if ((subfolders?.n ?? 0) > 0 || (items?.n ?? 0) > 0) {
       throw new HttpError(409, "Only an empty folder can be deleted: move what's in it out first");
     }
     await tx.delete(folders).where(eq(folders.id, id));
