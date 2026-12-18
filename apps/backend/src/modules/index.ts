@@ -1,5 +1,7 @@
 import type { Endpoint } from "../endpoint";
 import type { Job } from "../job";
+import { endpoints as alert } from "./alert/api";
+import { checkAlertsJob } from "./alert/check";
 import { endpoints as dashboard } from "./dashboard/api";
 import { endpoints as database } from "./database/api";
 import { endpoints as explore } from "./explore/api";
@@ -21,9 +23,10 @@ export const endpoints: Endpoint[] = [
   ...folder,
   ...query,
   ...dashboard,
+  ...alert,
   ...settings,
   ...mcp,
 ];
 
 /** Every module's background jobs, which the API process works. */
-export const jobs: Job[] = [refreshCatalogsJob, deleteExpiredSignInsJob];
+export const jobs: Job[] = [refreshCatalogsJob, deleteExpiredSignInsJob, checkAlertsJob];

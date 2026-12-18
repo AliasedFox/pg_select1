@@ -1,0 +1,284 @@
+import { afterAll, describe, expect, test } from "bun:test";
+
+import { alert, alertEventList, alertList, errorResponse, savedQuery } from "@pg_select1/shared";
+import { eq } from "drizzle-orm";
+import { Client } from "pg";
+
+import { request, signedInAs } from "../../../test/api";
+import { addTarget, createTarget } from "../../../test/mcp";
+import { db } from "../../db";
+import { alerts } from "../../schema";
+import { checkAlerts } from "./check";
+
+function json(body: unknown, cookie: string, method = "POST"): RequestInit {
+  return { method, body: JSON.stringify(body), headers: { cookie } };
+}
+
+const target = await createTarget("alert");
+const shop = await addTarget(target);
+
+// The target's owner, to change what the alerts' queries find between checks.
+const owner = new Client({ ...target, database: target.dbname, user: target.username });
+await owner.connect();
+await owner.query("CREATE TABLE shop.failures (id int)");
+afterAll(() => owner.end());
+
+async function save(cookie: string, overrides: Record<string, unknown> = {}) {
+  const res = await request(
+    "/api/saved-queries",
+    json({ name: "Big orders", sql: "SELECT 1", databaseId: shop.id, ...overrides }, cookie),
+  );
+  expect(res.status).toBe(201);
+  return savedQuery.parse(await res.json());
+}
+
+async function create(cookie: string, body: Record<string, unknown>) {
+  const res = await request(
+    "/api/alerts",
+    json({ name: "Big orders", intervalMinutes: 15, triggerWhen: "rows", ...body }, cookie),
+  );
+  expect(res.status).toBe(201);
+  return alert.parse(await res.json());
+}
+
+async function get(id: string, cookie: string) {
+  const res = await request(`/api/alerts/${id}`, { headers: { cookie } });
+  expect(res.status).toBe(200);
+  return alert.parse(await res.json());
+}
+
+async function eventsOf(id: string, cookie: string) {
+  const res = await request(`/api/alert-events?alertId=${id}`, { headers: { cookie } });
+  expect(res.status).toBe(200);
+  return alertEventList.parse(await res.json()).events;
+}
+
+// Has an alert run again on the next check, as if its interval had passed.
+async function due(id: string): Promise<void> {
+  await db
+    .update(alerts)
+    .set({ lastRunAt: new Date(Date.now() - 86_400_000) })
+    .where(eq(alerts.id, id));
+}
+
+describe("alerts", () => {
+  test("make, list, get, change and delete one", async () => {
+    const { cookie } = await signedInAs("editor");
+    const query = await save(cookie);
+
+    const created = await create(cookie, { savedQueryId: query.id });
+    expect(created).toMatchObject({
+      name: "Big orders",
+      scope: "private",
+      savedQuery: { id: query.id, name: "Big orders" },
+      intervalMinutes: 15,
+      triggerWhen: "rows",
+      state: null,
+      lastRunAt: null,
+      canEdit: true,
+    });
+
+    const listed = await request("/api/alerts", { headers: { cookie } });
+    expect(alertList.parse(await listed.json()).alerts.map((a) => a.id)).toContain(created.id);
+
+    const changed = await request(
+      `/api/alerts/${created.id}`,
+      json({ name: "Huge orders", intervalMinutes: 60, scope: "public" }, cookie, "PATCH"),
+    );
+    // A public alert runs only a public query.
+    expect(changed.status).toBe(400);
+    const renamed = await request(
+      `/api/alerts/${created.id}`,
+      json({ name: "Huge orders", intervalMinutes: 60 }, cookie, "PATCH"),
+    );
+    expect(alert.parse(await renamed.json())).toMatchObject({
+      name: "Huge orders",
+      intervalMinutes: 60,
+    });
+
+    const deleted = await request(`/api/alerts/${created.id}`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(deleted.status).toBe(204);
+    const gone = await request(`/api/alerts/${created.id}`, { headers: { cookie } });
+    expect(gone.status).toBe(404);
+  });
+
+  test("refuses intervals and conditions it doesn't have", async () => {
+    const { cookie } = await signedInAs("editor");
+    const query = await save(cookie);
+    const res = await request(
+      "/api/alerts",
+      json({ name: "x", savedQueryId: query.id, intervalMinutes: 10, triggerWhen: "rows" }, cookie),
+    );
+    expect(res.status).toBe(400);
+    expect(errorResponse.parse(await res.json()).error).toContain("every 5, 15 or 30 minutes");
+  });
+
+  test("shows a private alert to its owner only, and a public one to everyone", async () => {
+    const editor = await signedInAs("editor");
+    const viewer = await signedInAs("viewer");
+    const shared = await save(editor.cookie, { scope: "public" });
+    const mine = await create(editor.cookie, { savedQueryId: shared.id });
+    const ours = await create(editor.cookie, { savedQueryId: shared.id, scope: "public" });
+
+    const listed = await request("/api/alerts", { headers: { cookie: viewer.cookie } });
+    const ids = alertList.parse(await listed.json()).alerts.map((a) => a.id);
+    expect(ids).toContain(ours.id);
+    expect(ids).not.toContain(mine.id);
+    expect(
+      (await request(`/api/alerts/${mine.id}`, { headers: { cookie: viewer.cookie } })).status,
+    ).toBe(404);
+
+    // A viewer sees a public alert but can't change it, or share one of their own.
+    expect((await get(ours.id, viewer.cookie)).canEdit).toBe(false);
+    const refused = await request(`/api/alerts/${ours.id}`, {
+      method: "DELETE",
+      headers: { cookie: viewer.cookie },
+    });
+    expect(refused.status).toBe(403);
+    const sharing = await request(
+      "/api/alerts",
+      json(
+        {
+          name: "x",
+          savedQueryId: shared.id,
+          intervalMinutes: 5,
+          triggerWhen: "rows",
+          scope: "public",
+        },
+        viewer.cookie,
+      ),
+    );
+    expect(sharing.status).toBe(403);
+  });
+
+  test("can't run someone else's private query", async () => {
+    const editor = await signedInAs("editor");
+    const other = await signedInAs("editor");
+    const theirs = await save(other.cookie);
+    const res = await request(
+      "/api/alerts",
+      json(
+        { name: "x", savedQueryId: theirs.id, intervalMinutes: 5, triggerWhen: "rows" },
+        editor.cookie,
+      ),
+    );
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("checking alerts", () => {
+  test("keeps an event when one triggers and when it resolves, not on every run", async () => {
+    const { cookie } = await signedInAs("viewer");
+    const query = await save(cookie, { sql: "SELECT * FROM shop.orders WHERE quantity > 3" });
+    const created = await create(cookie, { savedQueryId: query.id });
+
+    await checkAlerts();
+    const triggered = await get(created.id, cookie);
+    expect(triggered.state).toBe("triggered");
+    expect(triggered.lastRunAt).not.toBeNull();
+    // It's when the alert was last changed, not run.
+    expect(triggered.updatedAt).toBe(created.updatedAt);
+    expect(await eventsOf(created.id, cookie)).toMatchObject([
+      { kind: "triggered", rowCount: 1, truncated: false, alert: { id: created.id } },
+    ]);
+
+    // Not due again until its interval has passed, and still triggered when it is.
+    await checkAlerts();
+    await due(created.id);
+    await checkAlerts();
+    expect(await eventsOf(created.id, cookie)).toHaveLength(1);
+
+    // Its rows gone, it resolves.
+    await request(
+      `/api/saved-queries/${query.id}`,
+      json({ sql: "SELECT * FROM shop.orders WHERE quantity > 100" }, cookie, "PATCH"),
+    );
+    await due(created.id);
+    await checkAlerts();
+    expect((await get(created.id, cookie)).state).toBe("ok");
+    expect((await eventsOf(created.id, cookie)).map((e) => e.kind)).toEqual([
+      "resolved",
+      "triggered",
+    ]);
+  });
+
+  test("triggers on no rows when asked to, and starts again when its condition changes", async () => {
+    const { cookie } = await signedInAs("viewer");
+    const query = await save(cookie, { sql: "SELECT * FROM shop.failures" });
+    const created = await create(cookie, { savedQueryId: query.id, triggerWhen: "empty" });
+
+    await checkAlerts();
+    expect((await get(created.id, cookie)).state).toBe("triggered");
+
+    const changed = await request(
+      `/api/alerts/${created.id}`,
+      json({ triggerWhen: "rows" }, cookie, "PATCH"),
+    );
+    expect(alert.parse(await changed.json())).toMatchObject({ state: null, lastRunAt: null });
+    await checkAlerts();
+    // Fine from the start: nothing to say.
+    expect((await get(created.id, cookie)).state).toBe("ok");
+    expect((await eventsOf(created.id, cookie)).map((e) => e.kind)).toEqual(["triggered"]);
+
+    await owner.query("INSERT INTO shop.failures VALUES (1)");
+    await due(created.id);
+    await checkAlerts();
+    await owner.query("DELETE FROM shop.failures");
+    expect((await eventsOf(created.id, cookie)).map((e) => e.kind)).toEqual([
+      "triggered",
+      "triggered",
+    ]);
+  });
+
+  test("keeps an error once, until its query works again", async () => {
+    const { cookie } = await signedInAs("viewer");
+    const query = await save(cookie, { sql: "SELECT nope FROM shop.orders" });
+    const created = await create(cookie, { savedQueryId: query.id });
+
+    await checkAlerts();
+    await due(created.id);
+    await checkAlerts();
+    const failed = await get(created.id, cookie);
+    expect(failed.state).toBe("error");
+    expect(failed.lastError).toContain("nope");
+    const events = await eventsOf(created.id, cookie);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ kind: "error", rowCount: null });
+    expect(events[0]?.error).toContain("nope");
+  });
+
+  test("runs a public alert as everyone, so its query must stay public", async () => {
+    const editor = await signedInAs("editor");
+    const viewer = await signedInAs("viewer");
+    const query = await save(editor.cookie, { scope: "public" });
+    const created = await create(editor.cookie, { savedQueryId: query.id, scope: "public" });
+
+    await request(
+      `/api/saved-queries/${query.id}`,
+      json({ scope: "private" }, editor.cookie, "PATCH"),
+    );
+    await checkAlerts();
+    const failed = await get(created.id, viewer.cookie);
+    expect(failed).toMatchObject({ state: "error", savedQuery: null });
+    expect(failed.lastError).toContain("There's no such saved query");
+  });
+
+  test("shows only the events of alerts the caller sees", async () => {
+    const editor = await signedInAs("editor");
+    const viewer = await signedInAs("viewer");
+    const query = await save(editor.cookie, { sql: "SELECT 1" });
+    const created = await create(editor.cookie, { savedQueryId: query.id });
+    await checkAlerts();
+
+    const res = await request("/api/alert-events", { headers: { cookie: viewer.cookie } });
+    const events = alertEventList.parse(await res.json()).events;
+    expect(events.map((e) => e.alert.id)).not.toContain(created.id);
+    const one = await request(`/api/alert-events?alertId=${created.id}`, {
+      headers: { cookie: viewer.cookie },
+    });
+    expect(one.status).toBe(404);
+  });
+});

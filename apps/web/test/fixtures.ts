@@ -1,4 +1,8 @@
 import {
+  type Alert,
+  type AlertEvent,
+  createAlertRequest,
+  updateAlertRequest,
   type Database,
   createDatabaseRequest,
   createDashboardRequest,
@@ -536,6 +540,76 @@ export const folders: Folder[] = [
   },
 ];
 
+/**
+ * The alerts `GET /api/alerts` answers by default, by name: the admin's own private one, which
+ * triggered, and a public one on someone else's query, whose query failed.
+ */
+export const alerts: Alert[] = [
+  {
+    id: "0199a1b2-0000-7000-8000-000000000201",
+    name: "New signups",
+    scope: "private",
+    savedQueryId: "0199a1b2-0000-7000-8000-0000000000a1",
+    savedQuery: { id: "0199a1b2-0000-7000-8000-0000000000a1", name: "Daily signups" },
+    intervalMinutes: 15,
+    triggerWhen: "rows",
+    state: "triggered",
+    lastRunAt: "2026-01-10T09:15:00.000Z",
+    lastError: null,
+    owner: { id: admin.id, name: admin.name },
+    canEdit: true,
+    createdAt: "2026-01-09T09:00:00.000Z",
+    updatedAt: "2026-01-09T09:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-000000000202",
+    name: "Unpaid invoices",
+    scope: "public",
+    savedQueryId: "0199a1b2-0000-7000-8000-0000000000a3",
+    savedQuery: { id: "0199a1b2-0000-7000-8000-0000000000a3", name: "Unpaid invoices" },
+    intervalMinutes: 1440,
+    triggerWhen: "rows",
+    state: "error",
+    lastRunAt: "2026-01-10T00:00:00.000Z",
+    lastError: 'relation "invoices" does not exist',
+    owner: { id: "0199a1b2-0000-7000-8000-000000000002", name: "Eddie Editor" },
+    canEdit: true,
+    createdAt: "2026-01-08T09:00:00.000Z",
+    updatedAt: "2026-01-08T09:00:00.000Z",
+  },
+];
+
+/** What `GET /api/alert-events` answers by default, newest first. */
+export const alertEvents: AlertEvent[] = [
+  {
+    id: "0199a1b2-0000-7000-8000-000000000213",
+    alert: { id: "0199a1b2-0000-7000-8000-000000000201", name: "New signups" },
+    kind: "triggered",
+    rowCount: 3,
+    truncated: false,
+    error: null,
+    createdAt: "2026-01-10T09:15:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-000000000212",
+    alert: { id: "0199a1b2-0000-7000-8000-000000000202", name: "Unpaid invoices" },
+    kind: "error",
+    rowCount: null,
+    truncated: false,
+    error: 'relation "invoices" does not exist',
+    createdAt: "2026-01-10T00:00:00.000Z",
+  },
+  {
+    id: "0199a1b2-0000-7000-8000-000000000211",
+    alert: { id: "0199a1b2-0000-7000-8000-000000000201", name: "New signups" },
+    kind: "resolved",
+    rowCount: 0,
+    truncated: false,
+    error: null,
+    createdAt: "2026-01-09T18:00:00.000Z",
+  },
+];
+
 /** pg_select1's settings as `GET /api/settings` answers them by default: the defaults. */
 export const settings: Settings = { catalogRefreshMinutes: 15 };
 
@@ -708,6 +782,32 @@ export const handlers = [
     });
   }),
   http.delete("/api/dashboards/:id", () => new HttpResponse(null, { status: 204 })),
+  http.get("/api/alerts", () => HttpResponse.json({ alerts })),
+  http.post("/api/alerts", async ({ request }) => {
+    const body = createAlertRequest.parse(await request.json());
+    const query = savedQueries.find((q) => q.id === body.savedQueryId);
+    const created: Alert = {
+      id: "0199a1b2-0000-7000-8000-000000000209",
+      ...body,
+      savedQuery: query ? { id: query.id, name: query.name } : null,
+      state: null,
+      lastRunAt: null,
+      lastError: null,
+      owner: { id: admin.id, name: admin.name },
+      canEdit: true,
+      createdAt: "2026-01-10T09:00:00.000Z",
+      updatedAt: "2026-01-10T09:00:00.000Z",
+    };
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.patch("/api/alerts/:id", async ({ params, request }) => {
+    const existing = alerts.find((a) => a.id === params.id);
+    if (!existing) return HttpResponse.json({ error: "There's no such alert" }, { status: 404 });
+    const changes = updateAlertRequest.parse(await request.json());
+    return HttpResponse.json({ ...existing, ...changes, updatedAt: "2026-01-10T09:00:00.000Z" });
+  }),
+  http.delete("/api/alerts/:id", () => new HttpResponse(null, { status: 204 })),
+  http.get("/api/alert-events", () => HttpResponse.json({ events: alertEvents })),
   http.get("/api/databases", () => HttpResponse.json({ databases })),
   http.post("/api/databases", async ({ request }) => {
     const { password, fdwHostOverride, fdwPortOverride, ...body } = createDatabaseRequest.parse(

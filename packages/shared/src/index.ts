@@ -898,6 +898,124 @@ export const updateDashboardRequest = z.object({
 /** A change to a dashboard, as {@link updateDashboardRequest} takes it. */
 export type UpdateDashboardRequest = z.input<typeof updateDashboardRequest>;
 
+/** How often an alert runs its query, in minutes: every 5, 15 or 30 minutes, or 1, 4 or 24 hours. */
+export const ALERT_INTERVAL_MINUTES = [5, 15, 30, 60, 240, 1440] as const;
+
+/** One of the {@link ALERT_INTERVAL_MINUTES}. */
+export type AlertIntervalMinutes = (typeof ALERT_INTERVAL_MINUTES)[number];
+
+/** When an alert triggers: when its query answers rows (`rows`), or none (`empty`). */
+export const alertCondition = z.enum(["rows", "empty"]);
+
+/** One of the {@link alertCondition}s. */
+export type AlertCondition = z.infer<typeof alertCondition>;
+
+/** How an alert's last run went: fine (`ok`), `triggered`, or its query failed (`error`). */
+export const alertState = z.enum(["ok", "triggered", "error"]);
+
+/** One of the {@link alertState}s. */
+export type AlertState = z.infer<typeof alertState>;
+
+/** What an alert's event says happened: it `triggered`, it `resolved`, or its query failed. */
+export const alertEventKind = z.enum(["triggered", "resolved", "error"]);
+
+/** One of the {@link alertEventKind}s. */
+export type AlertEventKind = z.infer<typeof alertEventKind>;
+
+/**
+ * An alert as `GET /api/alerts` answers it: the saved query it runs every `intervalMinutes`,
+ * triggering when it answers rows or none, as `triggerWhen` says, and who sees it, as for a saved
+ * query. `savedQuery` is `null` when the caller doesn't see the query, as when a public alert's
+ * query was made private since. `state` is how its last run, at `lastRunAt`, went, with
+ * `lastError` when its query failed; both are `null` until it first runs, and `state` again when
+ * its query or condition changes. `owner` is who made it, `null` once they've been deleted, and
+ * `canEdit` whether the caller can change or delete it.
+ */
+export const alert = z.object({
+  id: z.string(),
+  name: z.string(),
+  scope: queryScope,
+  savedQueryId: z.string(),
+  savedQuery: z.object({ id: z.string(), name: z.string() }).nullable(),
+  intervalMinutes: z.number().int(),
+  triggerWhen: alertCondition,
+  state: alertState.nullable(),
+  lastRunAt: z.iso.datetime().nullable(),
+  lastError: z.string().nullable(),
+  owner: z.object({ id: z.string(), name: z.string() }).nullable(),
+  canEdit: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+/** An alert, as {@link alert} parses it. */
+export type Alert = z.infer<typeof alert>;
+
+/** What `GET /api/alerts` answers: the alerts the caller sees, by name. */
+export const alertList = z.object({ alerts: z.array(alert) });
+
+const alertName = z.string().trim().min(1, "Give the alert a name").max(200);
+
+const alertInterval = z.literal(ALERT_INTERVAL_MINUTES, {
+  message: "Run it every 5, 15 or 30 minutes, or every 1, 4 or 24 hours",
+});
+
+const alertSavedQueryId = z.uuid({ message: "There's no such saved query" });
+
+/**
+ * The body of `POST /api/alerts`: an alert to make on a saved query the caller sees, private
+ * unless `scope` says public, which only editors and admins can, and only on a public query.
+ */
+export const createAlertRequest = z.object({
+  name: alertName,
+  scope: queryScope.default("private"),
+  savedQueryId: alertSavedQueryId,
+  intervalMinutes: alertInterval,
+  triggerWhen: alertCondition,
+});
+
+/** An alert to make, as {@link createAlertRequest} takes it. */
+export type CreateAlertRequest = z.input<typeof createAlertRequest>;
+
+/**
+ * The body of `PATCH /api/alerts/:id`: the fields to change. Changing its query or condition
+ * starts it again, as one not yet run, so it triggers on its next run if it should.
+ */
+export const updateAlertRequest = z.object({
+  name: alertName.optional(),
+  scope: queryScope.optional(),
+  savedQueryId: alertSavedQueryId.optional(),
+  intervalMinutes: alertInterval.optional(),
+  triggerWhen: alertCondition.optional(),
+});
+
+/** A change to an alert, as {@link updateAlertRequest} takes it. */
+export type UpdateAlertRequest = z.input<typeof updateAlertRequest>;
+
+/**
+ * One change of an alert's state, as `GET /api/alert-events` answers it: it triggered, resolved
+ * or its query started failing, with how many rows its query answered, up to the row cap
+ * (`truncated` past it), or the error.
+ */
+export const alertEvent = z.object({
+  id: z.string(),
+  alert: z.object({ id: z.string(), name: z.string() }),
+  kind: alertEventKind,
+  rowCount: z.number().int().nullable(),
+  truncated: z.boolean(),
+  error: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+/** An alert's event, as {@link alertEvent} parses it. */
+export type AlertEvent = z.infer<typeof alertEvent>;
+
+/** The most events `GET /api/alert-events` answers, newest first. */
+export const ALERT_EVENT_LIMIT = 200;
+
+/** What `GET /api/alert-events` answers: the latest events of the alerts the caller sees. */
+export const alertEventList = z.object({ events: z.array(alertEvent) });
+
 /**
  * How often the API can read every database's catalog again, for the SQL editor to complete,
  * in minutes: each a cron step, so up to an hour they divide one, and past it a day.

@@ -1,6 +1,9 @@
 import type { Me } from "@pg_select1/shared";
 import { type ReactNode, useEffect } from "react";
 
+import { ActivityMenu } from "@/alerts/ActivityMenu";
+import { ActivityPage } from "@/alerts/ActivityPage";
+import { AlertsPage } from "@/alerts/AlertsPage";
 import { AccountMenu } from "@/auth/AccountMenu";
 import { ProfilePage } from "@/auth/ProfilePage";
 import { useSession } from "@/auth/session";
@@ -77,7 +80,8 @@ function Shell() {
           <Brand />
           {user && <Nav path={path} user={user} />}
           {user && (
-            <div className="ml-auto flex">
+            <div className="ml-auto flex items-center gap-3">
+              <ActivityMenu />
               <AccountMenu user={user} />
             </div>
           )}
@@ -116,6 +120,8 @@ function SignedInPage({ path, user }: { path: string; user: Me }) {
   if (path.startsWith("/dashboards/")) {
     return <DashboardPage id={path.slice("/dashboards/".length)} />;
   }
+  if (path === "/alerts") return <AlertsPage user={user} />;
+  if (path === "/activity") return <ActivityPage />;
   // The query page was merged into the explorer: its links open it, on the same database.
   if (path === "/query") return <Redirect to={`/explore${window.location.search}`} />;
   if (path === "/profile") return <ProfilePage user={user} />;

@@ -1,0 +1,758 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "566aa088-9c4f-474a-ad38-1e7f398e4ab4",
+  "prevIds": [
+    "741d9585-75d3-47bb-9b10-19494d0181ca"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "alert_events"
+      ],
+      "writes": [
+        "s|tbl|public.alert_events",
+        "n|tbl|public.alert_events",
+        "e|tbl|public.alert_events",
+        "n|rel|public.alert_events",
+        "n|type|public.alert_events",
+        "n|rel|public.alert_events_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "alerts"
+      ],
+      "writes": [
+        "s|tbl|public.alerts",
+        "n|tbl|public.alerts",
+        "e|tbl|public.alerts",
+        "n|rel|public.alerts",
+        "n|type|public.alerts",
+        "n|rel|public.alerts_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "alert_events",
+        "alert_events_alert_id_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.alert_events_alert_id_created_at_idx",
+        "n|idx|public.alert_events_alert_id_created_at_idx",
+        "e|idx|public.alert_events_alert_id_created_at_idx",
+        "n|rel|public.alert_events_alert_id_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.alert_events",
+        "n|sch|public",
+        "n|col|public.alert_events.alert_id",
+        "n|col|public.alert_events.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "alert_events",
+        "alert_events_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.alert_events_created_at_idx",
+        "n|idx|public.alert_events_created_at_idx",
+        "e|idx|public.alert_events_created_at_idx",
+        "n|rel|public.alert_events_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.alert_events",
+        "n|sch|public",
+        "n|col|public.alert_events.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "alerts",
+        "alerts_owner_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.alerts_owner_id_idx",
+        "n|idx|public.alerts_owner_id_idx",
+        "e|idx|public.alerts_owner_id_idx",
+        "n|rel|public.alerts_owner_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|col|public.alerts.owner_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "alerts",
+        "alerts_saved_query_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.alerts_saved_query_id_idx",
+        "n|idx|public.alerts_saved_query_id_idx",
+        "e|idx|public.alerts_saved_query_id_idx",
+        "n|rel|public.alerts_saved_query_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|col|public.alerts.saved_query_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "alert_events"
+      ],
+      "writes": [
+        "s|fk|public.alert_events.alert_events_alert_id_fkey",
+        "n|fk|public.alert_events.alert_events_alert_id_fkey",
+        "e|fk|public.alert_events.alert_events_alert_id_fkey",
+        "n|con|public.alert_events.alert_events_alert_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.alert_events",
+        "n|sch|public",
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|col|public.alert_events.alert_id",
+        "n|col|public.alerts.id",
+        "e|uniqueness|public.alerts.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "alerts"
+      ],
+      "writes": [
+        "s|fk|public.alerts.alerts_owner_id_fkey",
+        "n|fk|public.alerts.alerts_owner_id_fkey",
+        "e|fk|public.alerts.alerts_owner_id_fkey",
+        "n|con|public.alerts.alerts_owner_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.alerts.owner_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "alerts"
+      ],
+      "writes": [
+        "s|fk|public.alerts.alerts_saved_query_id_fkey",
+        "n|fk|public.alerts.alerts_saved_query_id_fkey",
+        "e|fk|public.alerts.alerts_saved_query_id_fkey",
+        "n|con|public.alerts.alerts_saved_query_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|tbl|public.saved_queries",
+        "n|sch|public",
+        "n|col|public.alerts.saved_query_id",
+        "n|col|public.saved_queries.id",
+        "e|uniqueness|public.saved_queries.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "alert_events",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "alerts",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "alert_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "row_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "truncated",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "created_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "scope",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'private'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "saved_query_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "interval_minutes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "trigger_when",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "state",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "last_run_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "last_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "owner_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "created_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "alert_events_alert_id_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "alert_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "alert_events_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_owner_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_saved_query_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "saved_query_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "alert_events_alert_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "alert_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "alerts",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_owner_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "owner_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_saved_query_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "saved_query_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "saved_queries",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "alert_events_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alert_events",
+        "name": "alert_events_kind_check",
+        "value": "\"kind\" IN ('triggered', 'resolved', 'error')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_scope_check",
+        "value": "\"scope\" IN ('private', 'public')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_trigger_when_check",
+        "value": "\"trigger_when\" IN ('rows', 'empty')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_state_check",
+        "value": "\"state\" IN ('ok', 'triggered', 'error')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_interval_minutes_check",
+        "value": "interval_minutes IN (5, 15, 30, 60, 240, 1440)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

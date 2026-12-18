@@ -29,6 +29,7 @@ const MAIN_PAGES = [
   { path: "/explore", label: "Explore" },
   { path: "/queries", label: "Queries" },
   { path: "/dashboards", label: "Dashboards" },
+  { path: "/alerts", label: "Alerts" },
 ];
 
 // Whether `to` is the current page, or the one the current page is in, as a dashboard is in
@@ -65,8 +66,9 @@ const navItemClass =
   "relative flex h-full items-center gap-1 px-1 text-sm font-medium text-muted-foreground transition-colors outline-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-transparent after:transition-colors hover:text-foreground focus-visible:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:bg-highlight data-[state=open]:text-foreground";
 
 /**
- * The header's main navigation: the explorer, saved queries and dashboards for everyone, the Admin
- * menu for admins, and last the Resources menu, of the pages about pg_select1, for everyone.
+ * The header's main navigation: the explorer, saved queries, dashboards and alerts for everyone,
+ * the Admin menu for admins, and last the Resources menu, of the pages about pg_select1, for
+ * everyone.
  */
 export function Nav({ path, user }: { path: string; user: Me }) {
   return (
