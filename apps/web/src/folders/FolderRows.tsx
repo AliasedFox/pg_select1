@@ -41,9 +41,16 @@ export type FolderAction =
 /**
  * Buttons that open or close every folder in a list of saved queries, dashboards or alerts at once, for
  * its header beside the one that makes a folder. Each is disabled when there's nothing for it to
- * do: no folder is closed, or none is open. There are none while there are no folders.
+ * do: no folder is closed, or none is open, and both while the list is searched, `searching`,
+ * which opens the folders what it finds is in. There are none while there are no folders.
  */
-export function ExpandFoldersButtons({ filing }: { filing: ReturnType<typeof useFolders> }) {
+export function ExpandFoldersButtons({
+  filing,
+  searching = false,
+}: {
+  filing: ReturnType<typeof useFolders>;
+  searching?: boolean;
+}) {
   const { folders, open } = filing;
   if (!folders || folders.length === 0) return null;
   const openCount = folders.filter((f) => open.has(f.id)).length;
@@ -52,13 +59,13 @@ export function ExpandFoldersButtons({ filing }: { filing: ReturnType<typeof use
       <IconButton
         label="Expand all folders"
         icon={<ChevronsUpDownIcon />}
-        disabled={openCount === folders.length}
+        disabled={searching || openCount === folders.length}
         onClick={filing.expandAll}
       />
       <IconButton
         label="Collapse all folders"
         icon={<ChevronsDownUpIcon />}
-        disabled={openCount === 0}
+        disabled={searching || openCount === 0}
         onClick={filing.collapseAll}
       />
     </>

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { createAlertRequest, updateAlertRequest } from "@pg_select1/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -30,6 +30,23 @@ test("lists private alerts, then public ones, with how each last ran", async () 
   expect(within(nav).getByRole("link", { name: "Alerts" }).getAttribute("aria-current")).toBe(
     "page",
   );
+});
+
+test("searches alerts' names and their queries' names, case aside", async () => {
+  const user = userEvent.setup();
+  renderApp("/alerts");
+
+  await screen.findByText("New signups");
+  const search = screen.getByRole("searchbox", { name: "Search alerts" });
+
+  await user.type(search, "daily");
+  await waitForElementToBeRemoved(() => screen.queryByText("Unpaid invoices", { selector: "p" }));
+  expect(screen.getByText("New signups")).toBeDefined();
+
+  await user.clear(search);
+  await user.type(search, "Invoices");
+  await waitForElementToBeRemoved(() => screen.queryByText("New signups"));
+  expect(screen.getByText("Unpaid invoices", { selector: "p" })).toBeDefined();
 });
 
 test("says so when there are none", async () => {

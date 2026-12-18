@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { createDashboardRequest, updateDashboardRequest } from "@pg_select1/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -28,6 +28,22 @@ test("lists private dashboards, then public ones", async () => {
   expect(within(nav).getByRole("link", { name: "Dashboards" }).getAttribute("aria-current")).toBe(
     "page",
   );
+});
+
+test("searches dashboards' titles and descriptions, case aside", async () => {
+  const user = userEvent.setup();
+  renderApp("/dashboards");
+
+  await screen.findByRole("link", { name: "Shop overview" });
+  await user.type(screen.getByRole("searchbox", { name: "Search dashboards" }), "WEEKLY");
+  await waitForElementToBeRemoved(() => screen.queryByRole("link", { name: "Shop overview" }));
+  expect(screen.getByRole("link", { name: "Weekly review" })).toBeDefined();
+  expect(screen.getByRole("region", { name: "Public" }).textContent).toContain(
+    "Nothing here has “WEEKLY” in it.",
+  );
+  await user.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getByRole("link", { name: "Shop overview" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
 });
 
 test("says so when there are none", async () => {

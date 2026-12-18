@@ -56,6 +56,38 @@ function rowsOf(region: HTMLElement) {
     });
 }
 
+test("a search shows what it finds in folders, opened only while it lasts", async () => {
+  withUnpaidInFinance();
+  const user = userEvent.setup();
+  renderApp("/queries");
+
+  await screen.findByRole("button", { name: /^Finance/ });
+  const search = screen.getByRole("searchbox", { name: "Search saved queries" });
+  // The list is drawn again for each search, so it fades in.
+  const publicRows = () => rowsOf(screen.getByRole("region", { name: "Public" }));
+  await user.type(search, "UNPAID");
+
+  await waitFor(() => {
+    expect(publicRows()).toEqual(["Finance/", "Unpaid invoices"]);
+  });
+  expect(screen.getByRole("region", { name: "Private" }).textContent).toContain(
+    "Nothing here has “UNPAID” in it.",
+  );
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Expand all folders" }).disabled,
+  ).toBe(true);
+
+  // Closing a folder during a search leaves the list's own open folders alone.
+  await user.click(screen.getByRole("button", { name: /^Finance/ }));
+  expect(publicRows()).toEqual(["Finance/"]);
+
+  await user.type(search, "{Escape}");
+  expect(publicRows()).toEqual(["Finance/", "Daily signups"]);
+  expect(screen.getByRole("button", { name: /^Finance/ }).getAttribute("aria-expanded")).toBe(
+    "false",
+  );
+});
+
 test("lists folders before queries, and opens one to show what's in it", async () => {
   withUnpaidInFinance();
   const user = userEvent.setup();

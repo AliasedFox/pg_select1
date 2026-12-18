@@ -8,20 +8,20 @@ import { alertEvents } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
-test("shows what the alerts did, newest first", async () => {
+test("shows what the alerts did, newest first, and who sees each alert", async () => {
   renderApp("/activity");
 
   const table = await screen.findByRole("table");
   const rows = within(table).getAllByRole("row");
   // The header, then each event.
   const [header, ...events] = rows.map((row) => row.textContent);
-  expect(header).toBe("WhenAlertWhat happened");
+  expect(header).toBe("WhenAlertVisibilityWhat happened");
   expect(events).toHaveLength(3);
-  expect(events[0]).toEndWith("New signupsDaily signupsTriggered· 3 rows");
+  expect(events[0]).toEndWith("New signupsDaily signupsPrivateTriggered· 3 rows");
   expect(events[1]).toEndWith(
-    'Unpaid invoicesUnpaid invoicesFailedrelation "invoices" does not exist',
+    'Unpaid invoicesUnpaid invoicesPublicFailedrelation "invoices" does not exist',
   );
-  expect(events[2]).toEndWith("New signupsDaily signupsResolved· 0 rows");
+  expect(events[2]).toEndWith("New signupsDaily signupsPrivateResolved· 0 rows");
 });
 
 test("opens an event's saved query in the explorer, by its row or its link", async () => {
@@ -57,22 +57,17 @@ test("says so when nothing has happened yet", async () => {
   expect(await screen.findByText(/Alerts show up here when they trigger/)).toBeDefined();
 });
 
-test("opens the latest activity from the bell in the header, and all of it from there", async () => {
+test("opens from the bell in the header, which is marked while it's open", async () => {
   const user = userEvent.setup();
   renderApp("/explore");
 
-  await user.click(await screen.findByRole("button", { name: "Activity" }));
-  const menu = within(await screen.findByRole("menu"));
-  const items = await menu.findAllByRole("menuitem");
-  const texts = items.map((item) => item.textContent);
-  expect(texts).toHaveLength(4);
-  expect(texts[0]).toStartWith("New signupsTriggered · 3 rows");
-  expect(texts[1]).toStartWith('Unpaid invoicesFailed · relation "invoices" does not exist');
-  expect(texts[2]).toStartWith("New signupsResolved · 0 rows");
-  expect(texts[3]).toBe("All activity");
+  const bell = await screen.findByRole("link", { name: "Activity" });
+  expect(bell.getAttribute("aria-current")).toBeNull();
+  await user.click(bell);
 
-  await user.click(menu.getByRole("menuitem", { name: "All activity" }));
   await waitFor(() => {
     expect(window.location.pathname).toBe("/activity");
   });
+  expect(await screen.findByRole("heading", { name: "Activity" })).toBeDefined();
+  expect(screen.getByRole("link", { name: "Activity" }).getAttribute("aria-current")).toBe("page");
 });
