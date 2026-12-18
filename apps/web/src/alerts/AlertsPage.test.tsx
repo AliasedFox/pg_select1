@@ -33,7 +33,10 @@ test("lists private alerts, then public ones, with how each last ran", async () 
 });
 
 test("says so when there are none", async () => {
-  server.use(http.get("/api/alerts", () => HttpResponse.json({ alerts: [] })));
+  server.use(
+    http.get("/api/alerts", () => HttpResponse.json({ alerts: [] })),
+    http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
+  );
   renderApp("/alerts");
 
   expect(await screen.findByText(/No alerts yet/)).toBeDefined();
@@ -77,6 +80,7 @@ test("makes an alert on a saved query", async () => {
     savedQueryId: "0199a1b2-0000-7000-8000-0000000000a2",
     intervalMinutes: 60,
     triggerWhen: "empty",
+    folderId: null,
   });
 });
 

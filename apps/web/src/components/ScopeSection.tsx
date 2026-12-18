@@ -7,7 +7,7 @@ const headings: Record<QueryScope, { title: string; description: string }> = {
 };
 
 /**
- * One scope's part of a list of saved queries or dashboards, under a heading saying who sees
+ * One scope's part of a list of saved queries, dashboards or alerts, under a heading saying who sees
  * them, with `empty` in place of its table when it has nothing in it.
  */
 export function ScopeSection({

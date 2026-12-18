@@ -9,7 +9,7 @@ const folderId = z
   .uuid({ message: "There's no such folder" })
   .describe(`The folder's id, from ${tool.listFolders}`);
 
-/** The folder a saved query or dashboard goes in, as the tools that make and change one take it. */
+/** The folder a saved query, dashboard or alert goes in, as the tools that make and change one take it. */
 export const folderToPutIn = folderId
   .nullable()
   .describe(
@@ -17,7 +17,10 @@ export const folderToPutIn = folderId
       "change, or null for the top",
   );
 
-/** The folder a saved query or dashboard is in, by name, which the tools answer beside its `folderId`. */
+/**
+ * The folder a saved query, dashboard or alert is in, by name, which the tools answer beside its
+ * `folderId`.
+ */
 export const folderPath = z
   .string()
   .nullable()
@@ -62,7 +65,7 @@ export function located<T extends { folderId: string | null }>(
   };
 }
 
-/** Answers a saved query or dashboard `user` sees, with the path of its folder. */
+/** Answers a saved query, dashboard or alert `user` sees, with the path of its folder. */
 export async function withFolder<T extends { folderId: string | null }>(
   item: Promise<T>,
   user: SessionUser,
@@ -80,8 +83,8 @@ export const tools: McpTools = (server, user) => {
       title: "List folders",
       description:
         "Lists the folders in pg_select1 that you see, by name: every public one and your " +
-        "private ones. Each holds saved queries (`kind` `query`) or dashboards (`dashboard`) " +
-        "of its own `scope` only, and folders of the same kind and scope; `parentId` is the " +
+        "private ones. Each holds saved queries (`kind` `query`), dashboards (`dashboard`) or " +
+        "alerts (`alert`) of its own `scope` only, and folders of the same kind and scope; `parentId` is the " +
         "folder it's in, null at the top, and `path` its name after theirs. `canEdit` is " +
         "whether you can rename, move or delete it and put things in it.",
       outputSchema: z.object({ folders: z.array(folderWithPath) }),
@@ -100,9 +103,10 @@ export const tools: McpTools = (server, user) => {
     {
       title: "Create folder",
       description:
-        "Makes a folder of saved queries (`kind` `query`) or of dashboards (`dashboard`), at " +
-        `the top or in \`parentId\`, a folder of the same kind and scope from ${tool.listFolders}. ` +
-        "`scope` is `private`, for your own queries or dashboards, or `public`, for those " +
+        "Makes a folder of saved queries (`kind` `query`), dashboards (`dashboard`) or alerts " +
+        "(`alert`), at the top or in `parentId`, a folder of the same kind and scope from " +
+        `${tool.listFolders}. ` +
+        "`scope` is `private`, for your own queries, dashboards or alerts, or `public`, for those " +
         "shared with everyone, which only editors and admins can make; it can't change " +
         "afterwards. The queries you save here are private, so they go in private folders.",
       inputSchema: createFolderRequest.extend({
@@ -148,9 +152,9 @@ export const tools: McpTools = (server, user) => {
     {
       title: "Delete folder",
       description:
-        "Deletes a folder you can change, once it's empty: move its folders, queries or " +
-        `dashboards out first, with ${tool.updateFolder}, ${tool.updateSavedQuery} or ` +
-        `${tool.updateDashboard}.`,
+        "Deletes a folder you can change, once it's empty: move its folders, queries, " +
+        `dashboards or alerts out first, with ${tool.updateFolder}, ${tool.updateSavedQuery}, ` +
+        `${tool.updateDashboard} or ${tool.updateAlert}.`,
       inputSchema: z.object({ id: folderId }),
       outputSchema: z.object({ deleted: z.string() }),
       annotations: {

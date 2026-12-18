@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   createFolderRequest,
   type Folder,
+  updateAlertRequest,
   updateDashboardRequest,
   updateFolderRequest,
   updateSavedQueryRequest,
@@ -11,7 +12,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
-import { folders, savedQueries, viewer } from "../../test/fixtures";
+import { alerts, folders, savedQueries, viewer } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -25,7 +26,9 @@ const finance = folderNamed("Finance");
 const monthEnd = folderNamed("Month end");
 const scratch = folderNamed("Scratch");
 const teams = folderNamed("Teams");
+const billing = folderNamed("Billing");
 const [daily, open, unpaid] = savedQueries;
+const [signups, unpaidAlert] = alerts;
 
 // The saved queries with Unpaid invoices in Finance.
 function withUnpaidInFinance() {
@@ -38,7 +41,8 @@ function withUnpaidInFinance() {
   );
 }
 
-// The names of a region's rows, in order, each folder's with a slash.
+// The names of a region's rows, in order, each folder's with a slash. A thing's name is the bold
+// text in its first cell: the link to a query or dashboard, or an alert's name.
 function rowsOf(region: HTMLElement) {
   return within(region)
     .getAllByRole("row")
@@ -48,7 +52,7 @@ function rowsOf(region: HTMLElement) {
       // A folder's name is the text of its toggle, past its icons and before its count.
       const name = [...(toggle?.childNodes ?? [])].find((n) => n.nodeType === Node.TEXT_NODE);
       if (toggle) return `${name?.textContent ?? ""}/`;
-      return within(row).getByRole("link").textContent;
+      return row.querySelector("td .font-medium")?.textContent;
     });
 }
 
@@ -619,4 +623,105 @@ test("offers no move where there's nowhere to go", async () => {
 
   expect(await screen.findByRole("menuitem", { name: "Edit details" })).toBeDefined();
   expect(screen.queryByRole("menuitem", { name: "Move to folder…" })).toBeNull();
+});
+
+test("files alerts in folders of alerts", async () => {
+  let sent: unknown;
+  server.use(
+    http.patch("/api/alerts/:id", async ({ request }) => {
+      sent = updateAlertRequest.parse(await request.json());
+      return HttpResponse.json({ ...unpaidAlert, folderId: billing.id });
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/alerts");
+
+  // Only folders of alerts: Billing, not Finance or Teams.
+  expect(await screen.findByRole("button", { name: /^Billing/ })).toBeDefined();
+  expect(screen.queryByRole("button", { name: /^Finance/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Teams/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Actions for Unpaid invoices" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Move to folder…" }));
+  const form = within(await screen.findByRole("form", { name: "Move Unpaid invoices" }));
+  await user.click(form.getByRole("combobox", { name: "Folder" }));
+  await user.click(await screen.findByRole("option", { name: "Billing" }));
+  await user.click(form.getByRole("button", { name: "Move" }));
+
+  await waitFor(() => {
+    expect(rowsOf(screen.getByRole("region", { name: "Public" }))).toEqual([
+      "Billing/",
+      "Unpaid invoices",
+    ]);
+  });
+  expect(sent).toEqual({ folderId: billing.id });
+});
+
+test("drags alerts into folders of alerts", async () => {
+  let sent: unknown;
+  server.use(
+    http.patch("/api/alerts/:id", async ({ request }) => {
+      sent = updateAlertRequest.parse(await request.json());
+      return HttpResponse.json({ ...unpaidAlert, folderId: billing.id });
+    }),
+  );
+  renderApp("/alerts");
+
+  expect(
+    drag(
+      await screen.findByText("Unpaid invoices", { selector: "p" }),
+      screen.getByRole("button", { name: /^Billing/ }),
+    ),
+  ).toBe(true);
+
+  await waitFor(() => {
+    expect(rowsOf(screen.getByRole("region", { name: "Public" }))).toEqual([
+      "Billing/",
+      "Unpaid invoices",
+    ]);
+  });
+  expect(sent).toEqual({ folderId: billing.id });
+});
+
+test("makes a folder of alerts", async () => {
+  let sent: unknown;
+  server.use(
+    http.post("/api/folders", async ({ request }) => {
+      sent = createFolderRequest.parse(await request.json());
+      return HttpResponse.json(
+        { ...billing, id: "0199a1b2-0000-7000-8000-0000000000f9", name: "On call" },
+        { status: 201 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/alerts");
+
+  await user.click(await screen.findByRole("button", { name: "New folder" }));
+  const form = within(await screen.findByRole("form", { name: "New folder" }));
+  await user.type(form.getByLabelText("Name"), "On call");
+  await user.click(form.getByRole("radio", { name: /Public/ }));
+  await user.click(form.getByRole("button", { name: "Make folder" }));
+
+  const created = await screen.findByRole("button", { name: /^On call/ });
+  expect(screen.getByRole("region", { name: "Public" }).contains(created)).toBe(true);
+  expect(sent).toEqual({ name: "On call", kind: "alert", scope: "public", parentId: null });
+});
+
+test("says an alert leaves its folder when who sees it changes", async () => {
+  server.use(
+    http.get("/api/alerts", () =>
+      HttpResponse.json({ alerts: [{ ...signups, folderId: billing.id, scope: "public" }] }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp("/alerts");
+
+  await user.click(await screen.findByRole("button", { name: /^Billing/ }));
+  await user.click(await screen.findByRole("button", { name: "Actions for New signups" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  const form = within(await screen.findByRole("form", { name: "Edit New signups" }));
+  expect(form.queryByText(/moves out of its folder/)).toBeNull();
+  await user.click(form.getByRole("switch", { name: "Share with everyone" }));
+
+  expect(form.getByText("It moves out of its folder, to the top.")).toBeDefined();
 });

@@ -533,17 +533,17 @@ export const queryScope = z.enum(["private", "public"]);
 /** One of the {@link queryScope}s. */
 export type QueryScope = z.infer<typeof queryScope>;
 
-/** What a folder holds: saved queries (`query`), or dashboards (`dashboard`). */
-export const folderKind = z.enum(["query", "dashboard"]);
+/** What a folder holds: saved queries (`query`), dashboards (`dashboard`), or alerts (`alert`). */
+export const folderKind = z.enum(["query", "dashboard", "alert"]);
 
 /** One of the {@link folderKind}s. */
 export type FolderKind = z.infer<typeof folderKind>;
 
 /**
- * A folder of saved queries or of dashboards, as `GET /api/folders` answers it: what it holds,
- * who sees it, as for what's in it, and the folder it's in, `null` at the top. Its scope is set
- * as it's made and never changes: a private folder holds its owner's private queries or
- * dashboards, a public one public ones. `owner` is who made it, `null` once they've been
+ * A folder of saved queries, of dashboards or of alerts, as `GET /api/folders` answers it: what
+ * it holds, who sees it, as for what's in it, and the folder it's in, `null` at the top. Its
+ * scope is set as it's made and never changes: a private folder holds its owner's private
+ * queries, dashboards or alerts, a public one public ones. `owner` is who made it, `null` once they've been
  * deleted, and `canEdit` whether the caller can rename, move or delete it and put things in it.
  */
 export const folder = z.object({
@@ -561,7 +561,7 @@ export const folder = z.object({
 /** A folder, as {@link folder} parses it. */
 export type Folder = z.infer<typeof folder>;
 
-/** What `GET /api/folders` answers: the folders the caller sees, of both kinds, by name. */
+/** What `GET /api/folders` answers: the folders the caller sees, of every kind, by name. */
 export const folderList = z.object({ folders: z.array(folder) });
 
 const folderName = z.string().trim().min(1, "Give the folder a name").max(200);
@@ -570,7 +570,7 @@ const folderName = z.string().trim().min(1, "Give the folder a name").max(200);
 const folderId = z.uuid({ message: "There's no such folder" }).nullable();
 
 /**
- * The body of `POST /api/folders`: a folder to make for saved queries or for dashboards, in
+ * The body of `POST /api/folders`: a folder to make for saved queries, dashboards or alerts, in
  * `parentId`, a folder of the same kind and scope, or at the top. `scope` has no default, since
  * it can't be changed afterwards.
  */
@@ -928,7 +928,8 @@ export type AlertEventKind = z.infer<typeof alertEventKind>;
  * query. `savedQuery` is `null` when the caller doesn't see the query, as when a public alert's
  * query was made private since. `state` is how its last run, at `lastRunAt`, went, with
  * `lastError` when its query failed; both are `null` until it first runs, and `state` again when
- * its query or condition changes. `owner` is who made it, `null` once they've been deleted, and
+ * its query or condition changes. `folderId` is the folder of alerts it's in, `null` at the top.
+ * `owner` is who made it, `null` once they've been deleted, and
  * `canEdit` whether the caller can change or delete it.
  */
 export const alert = z.object({
@@ -942,6 +943,7 @@ export const alert = z.object({
   state: alertState.nullable(),
   lastRunAt: z.iso.datetime().nullable(),
   lastError: z.string().nullable(),
+  folderId: z.string().nullable(),
   owner: z.object({ id: z.string(), name: z.string() }).nullable(),
   canEdit: z.boolean(),
   createdAt: z.iso.datetime(),
@@ -964,7 +966,8 @@ const alertSavedQueryId = z.uuid({ message: "There's no such saved query" });
 
 /**
  * The body of `POST /api/alerts`: an alert to make on a saved query the caller sees, private
- * unless `scope` says public, which only editors and admins can, and only on a public query.
+ * unless `scope` says public, which only editors and admins can, and only on a public query. It's
+ * at the top unless `folderId` is a folder of alerts of its scope.
  */
 export const createAlertRequest = z.object({
   name: alertName,
@@ -972,6 +975,7 @@ export const createAlertRequest = z.object({
   savedQueryId: alertSavedQueryId,
   intervalMinutes: alertInterval,
   triggerWhen: alertCondition,
+  folderId: folderId.default(null),
 });
 
 /** An alert to make, as {@link createAlertRequest} takes it. */
@@ -979,7 +983,9 @@ export type CreateAlertRequest = z.input<typeof createAlertRequest>;
 
 /**
  * The body of `PATCH /api/alerts/:id`: the fields to change. Changing its query or condition
- * starts it again, as one not yet run, so it triggers on its next run if it should.
+ * starts it again, as one not yet run, so it triggers on its next run if it should. `folderId`
+ * moves it as it moves a saved query, and changing its `scope` takes it out of its folder the
+ * same way.
  */
 export const updateAlertRequest = z.object({
   name: alertName.optional(),
@@ -987,6 +993,7 @@ export const updateAlertRequest = z.object({
   savedQueryId: alertSavedQueryId.optional(),
   intervalMinutes: alertInterval.optional(),
   triggerWhen: alertCondition.optional(),
+  folderId: folderId.optional(),
 });
 
 /** A change to an alert, as {@link updateAlertRequest} takes it. */

@@ -2,6 +2,8 @@ import { alert, alertEvent, createAlertRequest, updateAlertRequest } from "@pg_s
 import { z } from "zod";
 
 import { type McpTools, register, tool } from "../../mcp";
+import { folderPath, folderPaths, folderToPutIn, located, withFolder } from "../folder/mcp";
+import { listFolders } from "../folder/service";
 import {
   createAlert,
   deleteAlert,
@@ -15,6 +17,8 @@ const alertId = z
   .uuid({ message: "There's no such alert" })
   .describe(`The alert's id, from ${tool.listAlerts}`);
 
+const locatedAlert = alert.extend({ folderPath });
+
 // What each alert tool says about the fields it takes, so a client fills them in right.
 const alertFields =
   `\`savedQueryId\` is the saved query it runs, from ${tool.listSavedQueries}, read-only ` +
@@ -23,7 +27,8 @@ const alertFields =
   "answers none. `scope` is `private` (only you see it) or `public` (everyone signed in; only " +
   "editors and admins can share one, and only on a public query). It's recorded as an event " +
   "only when it goes from fine to triggered, back to fine (resolved), or its query starts " +
-  "failing; there are no notifications yet.";
+  "failing; there are no notifications yet. `folderId` is the folder of alerts it's in, of its " +
+  `scope, from ${tool.listFolders}.`;
 
 /** Registers the MCP tools that list, get, make, change and delete alerts, and list their events. */
 export const tools: McpTools = (server, user) => {
@@ -35,11 +40,15 @@ export const tools: McpTools = (server, user) => {
       description:
         "Lists the alerts in pg_select1 that you see, by name: every public one and your " +
         "private ones, each with its saved query, how often it runs, when it triggers, how " +
-        "its last run went and whether you can change it.",
-      outputSchema: z.object({ alerts: z.array(alert) }),
+        "its last run went, the folder it's in and whether you can change it.",
+      outputSchema: z.object({ alerts: z.array(locatedAlert) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => ({ alerts: await listAlerts(user) }),
+    async () => {
+      const [alerts, folders] = await Promise.all([listAlerts(user), listFolders(user)]);
+      const paths = folderPaths(folders);
+      return { alerts: alerts.map((a) => located(a, paths)) };
+    },
   );
 
   register(
@@ -49,12 +58,13 @@ export const tools: McpTools = (server, user) => {
       title: "Get alert",
       description:
         "Answers one alert: its saved query, how often it runs, when it triggers, and how its " +
-        `last run went. ${tool.listAlertEvents} answers what it did before.`,
+        `last run went, and the folder it's in. ${tool.listAlertEvents} answers what it did ` +
+        "before.",
       inputSchema: z.object({ id: alertId }),
-      outputSchema: alert,
+      outputSchema: locatedAlert,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ id }) => getAlert(id, user),
+    ({ id }) => withFolder(getAlert(id, user), user),
   );
 
   register(
@@ -65,11 +75,11 @@ export const tools: McpTools = (server, user) => {
       description:
         "Makes an alert on a saved query you see, private unless `scope` says public. It " +
         `first runs within 5 minutes. ${alertFields}`,
-      inputSchema: createAlertRequest,
-      outputSchema: alert,
+      inputSchema: createAlertRequest.extend({ folderId: folderToPutIn.default(null) }),
+      outputSchema: locatedAlert,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    (input) => createAlert(input, user),
+    (input) => withFolder(createAlert(input, user), user),
   );
 
   register(
@@ -80,9 +90,10 @@ export const tools: McpTools = (server, user) => {
       description:
         "Changes the fields given of an alert you can change. Changing its query or " +
         "`triggerWhen` starts it again, as one not yet run. Only its owner can change its " +
-        `\`scope\`. ${alertFields}`,
-      inputSchema: updateAlertRequest.extend({ id: alertId }),
-      outputSchema: alert,
+        "`scope`, which takes it out of its folder unless `folderId` gives one of its new " +
+        `scope. ${alertFields}`,
+      inputSchema: updateAlertRequest.extend({ id: alertId, folderId: folderToPutIn.optional() }),
+      outputSchema: locatedAlert,
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -90,7 +101,7 @@ export const tools: McpTools = (server, user) => {
         openWorldHint: false,
       },
     },
-    ({ id, ...changes }) => updateAlert(id, changes, user),
+    ({ id, ...changes }) => withFolder(updateAlert(id, changes, user), user),
   );
 
   register(

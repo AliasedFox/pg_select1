@@ -36,7 +36,11 @@ import { createFolder, deleteFolder, updateFolder } from "./api";
 import type { Destination } from "./tree";
 
 // How each kind of folder names what it holds.
-const holds: Record<FolderKind, string> = { query: "queries", dashboard: "dashboards" };
+const holds: Record<FolderKind, string> = {
+  query: "queries",
+  dashboard: "dashboards",
+  alert: "alerts",
+};
 
 // What each scope means for a folder, to pick one by.
 const scopeChoices: { scope: QueryScope; title: string; description: string }[] = [
@@ -94,7 +98,7 @@ function NameField({
 }
 
 /**
- * Makes a folder of saved queries or of dashboards, as `kind` says, then hands it to `onCreated`
+ * Makes a folder of saved queries, dashboards or alerts, as `kind` says, then hands it to `onCreated`
  * and closes. In `parent` it takes the parent's scope; at the top, who sees it has to be picked,
  * since it can't be changed afterwards, and a viewer can pick only private.
  */
@@ -241,8 +245,8 @@ export function RenameFolderDialog({
 const TOP = "top";
 
 /**
- * Moves a folder, a saved query or a dashboard, called `name`, into one of `destinations`, all of
- * its kind and scope, or to the top. It starts at where it is, `current`, and hands where it's
+ * Moves a folder, a saved query, a dashboard or an alert, called `name`, into one of
+ * `destinations`, all of its kind and scope, or to the top. It starts at where it is, `current`, and hands where it's
  * moved to `onMove`, which saves it, then closes.
  */
 export function MoveDialog({

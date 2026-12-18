@@ -7,7 +7,7 @@ import { createFolder, deleteFolder, listFolders, updateFolder } from "./service
 const folderParams = z.object({ id: z.uuid({ message: "There's no such folder" }) });
 
 /**
- * Folders of saved queries and of dashboards, for anyone signed in: listing the ones they see
+ * Folders of saved queries, of dashboards and of alerts, for anyone signed in: listing the ones they see
  * (every public one and their own private ones), making one, renaming or moving it, and
  * deleting it once it's empty. Who may make and change public ones goes as for saved queries.
  */

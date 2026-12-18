@@ -7,7 +7,7 @@ import { signedInAs } from "../../../test/api";
 import { addDatabase, callTool } from "../../../test/mcp";
 
 describe("folder tools", () => {
-  // The folder path the tools answer beside a saved query or dashboard.
+  // The folder path the tools answer beside a saved query, dashboard or alert.
   const located = z.object({ folderId: z.string().nullable(), folderPath: z.string().nullable() });
 
   async function makeFolder(args: Record<string, unknown>, cookie: string) {
@@ -107,6 +107,62 @@ describe("folder tools", () => {
     expect(dashboards.dashboards.find((d) => d.id === board.id)?.folderPath).toBe("Boards");
 
     const notEmpty = await callTool("delete_folder", { id: boards.id }, cookie);
+    expect(notEmpty.isError).toBe(true);
+    expect(notEmpty.content[0]?.text).toContain("Only an empty folder");
+  });
+
+  test("put alerts in folders, and answer the folder they're in", async () => {
+    const { cookie } = await signedInAs("editor");
+    const shop = await addDatabase(true);
+    const watch = await makeFolder({ name: "Watch", kind: "alert", scope: "private" }, cookie);
+    const nightly = await makeFolder(
+      { name: "Nightly", kind: "alert", scope: "private", parentId: watch.id },
+      cookie,
+    );
+    const query = z
+      .object({ id: z.string() })
+      .parse(
+        (
+          await callTool(
+            "create_saved_query",
+            { name: "Stuck orders", sql: "select 1", databaseId: shop.id },
+            cookie,
+          )
+        ).structuredContent,
+      );
+
+    const alert = located.extend({ id: z.string() }).parse(
+      (
+        await callTool(
+          "create_alert",
+          {
+            name: "Stuck orders",
+            savedQueryId: query.id,
+            intervalMinutes: 60,
+            triggerWhen: "rows",
+            folderId: nightly.id,
+          },
+          cookie,
+        )
+      ).structuredContent,
+    );
+    expect(alert).toMatchObject({ folderId: nightly.id, folderPath: "Watch / Nightly" });
+
+    const listed = z
+      .object({ alerts: z.array(located.extend({ id: z.string() })) })
+      .parse((await callTool("list_alerts", {}, cookie)).structuredContent);
+    expect(listed.alerts.find((a) => a.id === alert.id)?.folderPath).toBe("Watch / Nightly");
+
+    const moved = located.parse(
+      (await callTool("update_alert", { id: alert.id, folderId: watch.id }, cookie))
+        .structuredContent,
+    );
+    expect(moved).toEqual({ folderId: watch.id, folderPath: "Watch" });
+    expect(
+      located.parse((await callTool("get_alert", { id: alert.id }, cookie)).structuredContent),
+    ).toEqual({ folderId: watch.id, folderPath: "Watch" });
+
+    const notEmpty = await callTool("delete_folder", { id: watch.id }, cookie);
     expect(notEmpty.isError).toBe(true);
     expect(notEmpty.content[0]?.text).toContain("Only an empty folder");
   });

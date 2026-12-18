@@ -39,7 +39,7 @@ export type FolderAction =
   | { kind: "delete"; folder: Folder };
 
 /**
- * Buttons that open or close every folder in a list of saved queries or dashboards at once, for
+ * Buttons that open or close every folder in a list of saved queries, dashboards or alerts at once, for
  * its header beside the one that makes a folder. Each is disabled when there's nothing for it to
  * do: no folder is closed, or none is open. There are none while there are no folders.
  */
@@ -66,7 +66,7 @@ export function ExpandFoldersButtons({ filing }: { filing: ReturnType<typeof use
 }
 
 /**
- * A folder's row in a list of saved queries or dashboards, spanning its columns but the last,
+ * A folder's row in a list of saved queries, dashboards or alerts, spanning its columns but the last,
  * which has what can be done to it, for those who can change it. Its name opens and closes it,
  * and says how many folders and things are right inside it. Only an empty one can be deleted.
  * `drag`, from {@link useFolderDrag}, lets it be dragged into another folder and dropped on.

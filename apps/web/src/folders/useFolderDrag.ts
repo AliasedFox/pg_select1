@@ -8,7 +8,7 @@ import { updateFolder } from "./api";
 import { canMove, destinationsOf, type Entry, type Filed } from "./tree";
 import type { useFolders } from "./useFolders";
 
-/** A saved query or a dashboard, as far as dragging it into a folder goes. */
+/** A saved query, a dashboard or an alert, as far as dragging it into a folder goes. */
 export interface Draggable extends Filed {
   scope: QueryScope;
   canEdit: boolean;
@@ -28,10 +28,10 @@ interface Dragging<T> {
 }
 
 /**
- * Drags saved queries or dashboards, and folders, into other folders of their kind and scope in
- * a list of them, wherever the Move dialog could put them: a row dropped on a folder goes into
- * it, on anything else in a folder into that folder, on anything at the top or the header to the
- * top. Only what the signed-in user can change can be dragged. `moveItem` saves where a thing
+ * Drags saved queries, dashboards or alerts, and folders, into other folders of their kind and
+ * scope in a list of them, wherever the Move dialog could put them: a row dropped on a folder
+ * goes into it, on anything else in a folder into that folder, on anything at the top or the
+ * header to the top. Only what the signed-in user can change can be dragged. `moveItem` saves where a thing
  * went and puts it in the list; where a folder went is saved here, into `filing`, and the folder
  * it went into opens. `error` says why the last move failed, until the next drag.
  *

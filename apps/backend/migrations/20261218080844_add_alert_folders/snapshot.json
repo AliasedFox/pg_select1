@@ -1,0 +1,158 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3126635e-6df4-4a47-a8f3-d61d5ba24e12",
+  "prevIds": [
+    "566aa088-9c4f-474a-ad38-1e7f398e4ab4"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "alerts",
+        "folder_id"
+      ],
+      "writes": [
+        "s|col|public.alerts.folder_id",
+        "n|col|public.alerts.folder_id",
+        "e|col|public.alerts.folder_id"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "alerts",
+        "alerts_folder_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.alerts_folder_id_idx",
+        "n|idx|public.alerts_folder_id_idx",
+        "e|idx|public.alerts_folder_id_idx",
+        "n|rel|public.alerts_folder_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|col|public.alerts.folder_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "alerts"
+      ],
+      "writes": [
+        "s|fk|public.alerts.alerts_folder_id_fkey",
+        "n|fk|public.alerts.alerts_folder_id_fkey",
+        "e|fk|public.alerts.alerts_folder_id_fkey",
+        "n|con|public.alerts.alerts_folder_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.alerts",
+        "n|sch|public",
+        "n|tbl|public.folders",
+        "n|sch|public",
+        "n|col|public.alerts.folder_id",
+        "n|col|public.folders.id",
+        "e|uniqueness|public.folders.id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "folders"
+      ],
+      "writes": [
+        "s|ck|public.folders.folders_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.folders",
+        "n|sch|public",
+        "n|col|public.folders.kind",
+        "e|col|public.folders.kind"
+      ],
+      "sqlHash": "666c3f6df88bce8b"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "folder_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_folder_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "folder_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "alerts",
+        "name": "alerts_folder_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "folder_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "folders",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"folders\",\"folders_kind_check\"]",
+      "set": {
+        "value": "\"kind\" IN ('query', 'dashboard', 'alert')"
+      }
+    }
+  ]
+}

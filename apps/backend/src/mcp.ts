@@ -8,7 +8,7 @@ import type { SessionUser } from "./auth";
  * The name of every MCP tool, which the modules register theirs by and their descriptions name
  * each other's by, so a tool that's renamed is renamed everywhere and one misspelled doesn't
  * typecheck. They're here rather than in each module since the descriptions point both ways: the
- * folder tools name the saved query and dashboard tools, and those name the folder tools.
+ * folder tools name the saved query, dashboard and alert tools, and those name the folder tools.
  */
 export const tool = {
   listAlerts: "list_alerts",

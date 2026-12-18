@@ -2,7 +2,8 @@ import { http, HttpResponse } from "msw";
 import { fn } from "storybook/test";
 
 import preview from "../../.storybook/preview";
-import { admin, alerts, savedQueries, viewer } from "../../test/fixtures";
+import { admin, alerts, folders, savedQueries, viewer } from "../../test/fixtures";
+import { OPEN_FOLDERS_STORAGE_KEY } from "../folders/useFolders";
 import { EditAlertDialog, NewAlertDialog } from "./AlertDialogs";
 import { AlertsPage } from "./AlertsPage";
 
@@ -22,7 +23,28 @@ export const Empty = meta.story({
     msw.use(
       http.get("/api/alerts", () => HttpResponse.json({ alerts: [] })),
       http.get("/api/alert-events", () => HttpResponse.json({ events: [] })),
+      http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
     );
+  },
+});
+
+// Unpaid invoices in the Billing folder, open.
+export const InFolders = meta.story({
+  beforeEach({ msw }) {
+    const billing = folders.find((f) => f.kind === "alert");
+    localStorage.setItem(OPEN_FOLDERS_STORAGE_KEY, JSON.stringify([billing?.id]));
+    msw.use(
+      http.get("/api/alerts", () =>
+        HttpResponse.json({
+          alerts: alerts.map((a) =>
+            a.scope === "public" ? { ...a, folderId: billing?.id ?? null } : a,
+          ),
+        }),
+      ),
+    );
+    return () => {
+      localStorage.removeItem(OPEN_FOLDERS_STORAGE_KEY);
+    };
   },
 });
 

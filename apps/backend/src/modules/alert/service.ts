@@ -15,6 +15,7 @@ import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { alertEvents, alerts } from "../../schema";
+import { folderFor } from "../folder/service";
 import { findVisibleSavedQueries, getSavedQuery } from "../query/service";
 
 interface AlertRow {
@@ -27,6 +28,7 @@ interface AlertRow {
   state: AlertState | null;
   lastRunAt: Date | null;
   lastError: string | null;
+  folderId: string | null;
   ownerId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -79,6 +81,7 @@ async function toAlerts(rows: readonly AlertRow[], user: SessionUser): Promise<A
       state: row.state,
       lastRunAt: row.lastRunAt?.toISOString() ?? null,
       lastError: row.lastError,
+      folderId: row.folderId,
       owner: row.owner,
       canEdit: canEdit(row, user),
       createdAt: row.createdAt.toISOString(),
@@ -130,7 +133,8 @@ export async function getAlert(id: string, user: SessionUser): Promise<Alert> {
  * 5 minutes.
  *
  * @throws {HttpError} a 403 when a viewer shares it with everyone, a 404 when `user` doesn't see
- *   the query, and a 400 when a public alert's query is private.
+ *   the query, a 400 when a public alert's query is private, and as {@link folderFor} does for
+ *   its folder.
  */
 export async function createAlert(
   input: z.output<typeof createAlertRequest>,
@@ -138,6 +142,11 @@ export async function createAlert(
 ): Promise<Alert> {
   ensureCanShare(input.scope, user);
   await ensureCanRun(input.savedQueryId, input.scope, user);
+  const folderId = await folderFor(
+    { kind: "alert", scope: input.scope, scopeChanged: false, current: null },
+    input.folderId,
+    user,
+  );
   const row = await db
     .insert(alerts)
     .values({
@@ -146,6 +155,7 @@ export async function createAlert(
       savedQueryId: input.savedQueryId,
       intervalMinutes: input.intervalMinutes,
       triggerWhen: input.triggerWhen,
+      folderId,
       ownerId: user.id,
     })
     .returning({ id: alerts.id })
@@ -154,13 +164,15 @@ export async function createAlert(
 }
 
 /**
- * Changes an alert: its name, who sees it, its query, how often it runs or when it triggers.
- * Changing its query or condition starts it again, as one not yet run, so it triggers on its
- * next run if it should, and runs on the next check.
+ * Changes an alert: its name, who sees it, its query, how often it runs, when it triggers or the
+ * folder it's in. Changing its query or condition starts it again, as one not yet run, so it
+ * triggers on its next run if it should, and runs on the next check. Changing who sees it takes
+ * it out of its folder, unless it's moved into one of its new scope at the same time.
  *
  * @throws {HttpError} a 404 when `user` doesn't see it or its new query, a 403 when they can't
  *   change it, when someone other than its owner changes who sees it, and when a viewer shares
- *   it with everyone, and a 400 when a public alert would run a private query.
+ *   it with everyone, a 400 when a public alert would run a private query, and as
+ *   {@link folderFor} does for its folder.
  */
 export async function updateAlert(
   id: string,
@@ -183,6 +195,11 @@ export async function updateAlert(
   if (savedQueryId !== row.savedQueryId || scope !== row.scope) {
     await ensureCanRun(savedQueryId, scope, user);
   }
+  const folderId = await folderFor(
+    { kind: "alert", scope, scopeChanged: scope !== row.scope, current: row.folderId },
+    changes.folderId,
+    user,
+  );
   const triggerWhen = changes.triggerWhen ?? row.triggerWhen;
   const restart = savedQueryId !== row.savedQueryId || triggerWhen !== row.triggerWhen;
 
@@ -194,6 +211,7 @@ export async function updateAlert(
       savedQueryId,
       intervalMinutes: changes.intervalMinutes ?? row.intervalMinutes,
       triggerWhen,
+      folderId,
       ...(restart ? { state: null, lastRunAt: null, lastError: null } : {}),
     })
     .where(eq(alerts.id, id));
