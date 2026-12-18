@@ -54,6 +54,18 @@ const folderKinds = ["query", "dashboard"] as const;
 /** What happened to a database's foreign tables in `pg_select1_fdw`: built, or dropped. */
 const fdwActions = ["build", "drop"] as const;
 
+/** How often an alert runs its query, in minutes: every 5, 15 or 30 minutes, or 1, 4 or 24 hours. */
+const alertIntervals = [5, 15, 30, 60, 240, 1440] as const;
+
+/** When an alert triggers: when its query answers rows, or when it answers none. */
+const alertConditions = ["rows", "empty"] as const;
+
+/** How an alert's last run went: fine, triggered, or its query failed. */
+const alertStates = ["ok", "triggered", "error"] as const;
+
+/** What an alert's event says happened: it triggered, it resolved, or its query failed. */
+const alertEventKinds = ["triggered", "resolved", "error"] as const;
+
 // Ids and timestamps are made here rather than by the database, as Better Auth makes its own.
 const id = () =>
   uuid()
@@ -380,6 +392,68 @@ export const fdwBuilds = snakeCase.table(
   ],
 );
 
+/**
+ * A saved query run every `intervalMinutes` by the `alert-check` job, triggered when it answers
+ * rows or none, as `triggerWhen` says. `state` is how its last run went, `null` until it first
+ * runs, and goes back to `null` when its query or condition changes. Who sees it and who can
+ * change it go as for a saved query, and so does what happens to it when its owner is deleted;
+ * a public one runs only public queries. Deleting its query deletes it.
+ */
+export const alerts = snakeCase.table(
+  "alerts",
+  {
+    id: id(),
+    name: text().notNull(),
+    scope: text({ enum: queryScopes }).notNull().default("private"),
+    savedQueryId: uuid().notNull(),
+    intervalMinutes: integer().notNull(),
+    triggerWhen: text({ enum: alertConditions }).notNull(),
+    state: text({ enum: alertStates }),
+    lastRunAt: at(),
+    lastError: text(),
+    ownerId: uuid(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("alerts_owner_id_idx").on(t.ownerId),
+    index("alerts_saved_query_id_idx").on(t.savedQueryId),
+    references("alerts_owner_id_fkey", t.ownerId, users.id, "set null"),
+    references("alerts_saved_query_id_fkey", t.savedQueryId, savedQueries.id, "cascade"),
+    oneOf("alerts", "scope", queryScopes),
+    oneOf("alerts", "trigger_when", alertConditions),
+    oneOf("alerts", "state", alertStates),
+    check(
+      "alerts_interval_minutes_check",
+      sql.raw(`interval_minutes IN (${alertIntervals.join(", ")})`),
+    ),
+  ],
+);
+
+/**
+ * Each time an alert's state changed: it triggered, resolved or its query started failing, with
+ * how many rows it answered, up to the row cap (`truncated` past it), or the error. Only grows,
+ * and goes with its alert.
+ */
+export const alertEvents = snakeCase.table(
+  "alert_events",
+  {
+    id: id(),
+    alertId: uuid().notNull(),
+    kind: text({ enum: alertEventKinds }).notNull(),
+    rowCount: integer(),
+    truncated: boolean().notNull().default(false),
+    error: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("alert_events_alert_id_created_at_idx").on(t.alertId, t.createdAt),
+    index("alert_events_created_at_idx").on(t.createdAt),
+    references("alert_events_alert_id_fkey", t.alertId, alerts.id, "cascade"),
+    oneOf("alert_events", "kind", alertEventKinds),
+  ],
+);
+
 /** Every table of pg_select1's own database. */
 export const tables = {
   users,
@@ -394,6 +468,8 @@ export const tables = {
   dashboardItems,
   settings,
   fdwBuilds,
+  alerts,
+  alertEvents,
 };
 
 /** The relations `db.query` follows, as in `with: { owner: true }`. */
@@ -410,5 +486,16 @@ export const relations = defineRelations(tables, (r) => ({
   },
   dashboards: {
     owner: r.one.users({ from: r.dashboards.ownerId, to: r.users.id }),
+  },
+  alerts: {
+    owner: r.one.users({ from: r.alerts.ownerId, to: r.users.id }),
+    savedQuery: r.one.savedQueries({
+      from: r.alerts.savedQueryId,
+      to: r.savedQueries.id,
+      optional: false,
+    }),
+  },
+  alertEvents: {
+    alert: r.one.alerts({ from: r.alertEvents.alertId, to: r.alerts.id, optional: false }),
   },
 }));

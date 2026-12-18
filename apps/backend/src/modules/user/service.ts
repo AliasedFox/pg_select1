@@ -15,7 +15,7 @@ import { auth, SET_PASSWORD_LINK_DAYS } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
 import { readEnv } from "../../env";
-import { dashboards, folders, savedQueries, users, verifications } from "../../schema";
+import { alerts, dashboards, folders, savedQueries, users, verifications } from "../../schema";
 
 const { PG_SELECT1_URL } = readEnv();
 
@@ -191,8 +191,9 @@ export async function deleteUser(id: string, actingUserId: string): Promise<void
 
   await db.transaction(async (tx) => {
     await tx.delete(verifications).where(eq(verifications.value, id));
-    // Their private queries, dashboards and folders go with them; their public ones stay, with
-    // no owner.
+    // Their private alerts, queries, dashboards and folders go with them; their public ones
+    // stay, with no owner.
+    await tx.delete(alerts).where(and(eq(alerts.ownerId, id), eq(alerts.scope, "private")));
     await tx
       .delete(dashboards)
       .where(and(eq(dashboards.ownerId, id), eq(dashboards.scope, "private")));

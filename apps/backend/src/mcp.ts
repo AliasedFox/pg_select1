@@ -11,6 +11,12 @@ import type { SessionUser } from "./auth";
  * folder tools name the saved query and dashboard tools, and those name the folder tools.
  */
 export const tool = {
+  listAlerts: "list_alerts",
+  getAlert: "get_alert",
+  createAlert: "create_alert",
+  updateAlert: "update_alert",
+  deleteAlert: "delete_alert",
+  listAlertEvents: "list_alert_events",
   listDatabases: "list_databases",
   listDashboards: "list_dashboards",
   getDashboard: "get_dashboard",

@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import packageJson from "../../../package.json" with { type: "json" };
 import type { SessionUser } from "../../auth";
 import type { McpTools } from "../../mcp";
+import { tools as alert } from "../alert/mcp";
 import { tools as dashboard } from "../dashboard/mcp";
 import { tools as database } from "../database/mcp";
 import { tools as explore } from "../explore/mcp";
@@ -11,7 +12,7 @@ import { tools as query } from "../query/mcp";
 
 // Every module's tools, in the order a client lists them. They're here rather than in
 // `modules/index.ts`, which imports this module's endpoints, so the two don't import each other.
-const modules: McpTools[] = [database, dashboard, folder, query, explore];
+const modules: McpTools[] = [database, dashboard, alert, folder, query, explore];
 
 /**
  * Builds pg_select1's MCP server for one signed-in user, with every module's tools an AI client
