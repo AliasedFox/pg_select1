@@ -22,7 +22,7 @@ export const Empty = meta.story({
   beforeEach({ msw }) {
     msw.use(
       http.get("/api/alerts", () => HttpResponse.json({ alerts: [] })),
-      http.get("/api/alert-events", () => HttpResponse.json({ events: [] })),
+      http.get("/api/alert-events", () => HttpResponse.json({ events: [], next: null })),
       http.get("/api/folders", () => HttpResponse.json({ folders: [] })),
     );
   },

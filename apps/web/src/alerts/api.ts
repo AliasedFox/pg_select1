@@ -1,8 +1,8 @@
 import {
   type Alert,
   alert,
-  type AlertEvent,
   alertEventList,
+  type AlertEventList,
   alertList,
   type CreateAlertRequest,
   type UpdateAlertRequest,
@@ -41,8 +41,17 @@ export async function deleteAlert(id: string): Promise<void> {
   await sendApi("DELETE", `/api/alerts/${id}`);
 }
 
-/** Asks the API for the latest events of the alerts the signed-in user sees, newest first. */
-export async function fetchAlertEvents(): Promise<AlertEvent[]> {
-  const { events } = await callApi("GET", "/api/alert-events", alertEventList);
-  return events;
+/** How many more events the activity page loads each time it's scrolled to its end. */
+export const ALERT_EVENT_PAGE = 100;
+
+/**
+ * Asks the API for the latest events of the alerts the signed-in user sees, newest first: the
+ * first page, as many as the API answers at once, or, given a page's `next` as `before`, the
+ * {@link ALERT_EVENT_PAGE} before it, with where the ones before those start.
+ */
+export async function fetchAlertEvents(before?: string): Promise<AlertEventList> {
+  const query = before
+    ? `?${new URLSearchParams({ before, limit: String(ALERT_EVENT_PAGE) })}`
+    : "";
+  return callApi("GET", `/api/alert-events${query}`, alertEventList);
 }

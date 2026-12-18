@@ -3,13 +3,14 @@ import {
   ALERT_EVENT_LIMIT,
   type AlertCondition,
   type AlertEvent,
+  type AlertEventList,
   type AlertState,
   type createAlertRequest,
   type QueryScope,
   type updateAlertRequest,
 } from "@pg_select1/shared";
 import { and, eq, or, sql } from "drizzle-orm";
-import type { z } from "zod";
+import { z } from "zod";
 
 import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
@@ -231,13 +232,41 @@ export async function deleteAlert(id: string, user: SessionUser): Promise<void> 
   await db.delete(alerts).where(eq(alerts.id, id));
 }
 
+const notACursor = "That's not where any events start";
+
+/**
+ * Where a page of alert events starts, as `next` and `before` carry it: just past the event made
+ * at `at` with the id `id`, the last of the page before. Both, since events made in the same
+ * millisecond share `at`.
+ */
+export const alertEventCursor = z
+  .string()
+  .transform((value) => value.split("_"))
+  .pipe(
+    z.tuple([z.iso.datetime({ message: notACursor }), z.uuid({ message: notACursor })], {
+      message: notACursor,
+    }),
+  )
+  .transform(([at, id]) => ({ at, id }));
+
+/** What to list of alert events: one alert's only, those before a cursor, and how many. */
+export interface AlertEventsWanted {
+  alertId?: string;
+  before?: z.output<typeof alertEventCursor>;
+  /** Up to {@link ALERT_EVENT_LIMIT}, which it is unless said. */
+  limit?: number;
+}
+
 /**
  * Answers the latest events of the alerts `user` sees, or of one of them, newest first, up to
- * {@link ALERT_EVENT_LIMIT}.
+ * {@link ALERT_EVENT_LIMIT}, after `before` when given, with where the next ones start.
  *
  * @throws {HttpError} a 404 when `alertId` names no alert `user` sees.
  */
-export async function listAlertEvents(user: SessionUser, alertId?: string): Promise<AlertEvent[]> {
+export async function listAlertEvents(
+  user: SessionUser,
+  { alertId, before, limit = ALERT_EVENT_LIMIT }: AlertEventsWanted = {},
+): Promise<AlertEventList> {
   if (alertId) await findVisible(alertId, user);
   const visible = or(eq(alerts.scope, "public"), eq(alerts.ownerId, user.id));
   const rows = await db
@@ -255,15 +284,26 @@ export async function listAlertEvents(user: SessionUser, alertId?: string): Prom
     })
     .from(alertEvents)
     .innerJoin(alerts, eq(alerts.id, alertEvents.alertId))
-    .where(alertId ? and(visible, eq(alerts.id, alertId)) : visible)
+    .where(
+      and(
+        visible,
+        alertId ? eq(alerts.id, alertId) : undefined,
+        before
+          ? sql`(${alertEvents.createdAt}, ${alertEvents.id}) < (${before.at}::timestamptz, ${before.id}::uuid)`
+          : undefined,
+      ),
+    )
     // Ids are UUIDv7s, so they break a tie between events made together in their order.
     .orderBy(sql`${alertEvents.createdAt} DESC, ${alertEvents.id} DESC`)
-    .limit(ALERT_EVENT_LIMIT);
+    // One more than asked for, to tell whether there are more.
+    .limit(Math.min(limit, ALERT_EVENT_LIMIT) + 1);
+  const page = rows.slice(0, Math.min(limit, ALERT_EVENT_LIMIT));
+  const last = rows.length > page.length ? page.at(-1) : undefined;
   const queries = await findVisibleSavedQueries(
-    rows.map((row) => row.savedQueryId),
+    page.map((row) => row.savedQueryId),
     user,
   );
-  return rows.map((row) => {
+  const events = page.map((row): AlertEvent => {
     const query = queries.get(row.savedQueryId);
     return {
       id: row.id,
@@ -276,4 +316,5 @@ export async function listAlertEvents(user: SessionUser, alertId?: string): Prom
       createdAt: row.createdAt.toISOString(),
     };
   });
+  return { events, next: last ? `${last.createdAt.toISOString()}_${last.id}` : null };
 }
