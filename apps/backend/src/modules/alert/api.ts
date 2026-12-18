@@ -15,11 +15,15 @@ const alertId = z.uuid({ message: "There's no such alert" });
 
 const alertParams = z.object({ id: alertId });
 
+const listQuery = z.object({
+  savedQueryId: z.uuid({ message: "There's no such saved query" }).optional(),
+});
+
 const eventsQuery = z.object({ alertId: alertId.optional() });
 
 /**
  * Alerts, for anyone signed in: listing the ones they see (every public one and their own
- * private ones), making one on a saved query, changing it, deleting it, and the events of their
+ * private ones), all of them or those on one saved query, making one on a saved query, changing it, deleting it, and the events of their
  * state changing, newest first. Viewers make private alerts only; editors and admins can also
  * share them with everyone and change any public one.
  */
@@ -29,7 +33,8 @@ export const endpoints: Endpoint[] = [
     path: "/api/alerts",
     access: "user",
     handler: async (c, user) => {
-      return c.json({ alerts: await listAlerts(user) });
+      const { savedQueryId } = parseRequest(listQuery, c.req.query());
+      return c.json({ alerts: await listAlerts(user, savedQueryId) });
     },
   },
   {

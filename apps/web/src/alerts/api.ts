@@ -16,6 +16,13 @@ export async function fetchAlerts(): Promise<Alert[]> {
   return alerts;
 }
 
+/** Asks the API for the alerts the signed-in user sees that run one saved query, by name. */
+export async function fetchAlertsOn(savedQueryId: string): Promise<Alert[]> {
+  const path = `/api/alerts?savedQueryId=${encodeURIComponent(savedQueryId)}`;
+  const { alerts } = await callApi("GET", path, alertList);
+  return alerts;
+}
+
 /** Makes an alert on a saved query. */
 export function createAlert(input: CreateAlertRequest): Promise<Alert> {
   return callApi("POST", "/api/alerts", alert, input);

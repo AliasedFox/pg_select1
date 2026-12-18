@@ -1,6 +1,7 @@
 import { type ChartKind, runQueryRequest, type TableRows } from "@pg_select1/shared";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
+import { userEvent, within } from "storybook/test";
 
 import { ResultChart } from "@/components/ResultChart";
 import { ResultNumber } from "@/components/ResultNumber";
@@ -86,6 +87,24 @@ function withAddress(search: Record<string, string>) {
 
 export const SavedQueryOpen = meta.story({
   beforeEach: withAddress({ database: "shop", query: savedQueries[0]?.id ?? "" }),
+});
+
+// The alerts that run the open saved query, from the bell beside its history.
+export const SavedQueryAlerts = meta.story({
+  beforeEach: withAddress({ database: "shop", query: savedQueries[0]?.id ?? "" }),
+  async play({ canvasElement }) {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Alerts" }));
+  },
+});
+
+// Making an alert on the open saved query, in the form its alerts grow to show.
+export const SavedQueryNewAlert = meta.story({
+  beforeEach: withAddress({ database: "shop", query: savedQueries[0]?.id ?? "" }),
+  async play({ canvasElement }) {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Alerts" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(await dialog.findByRole("button", { name: "New alert" }));
+  },
 });
 
 // Someone else's public query, for a viewer: it can only be saved as their own.

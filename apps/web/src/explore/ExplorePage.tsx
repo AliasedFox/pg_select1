@@ -10,6 +10,7 @@ import {
   type TargetTable,
 } from "@pg_select1/shared";
 import {
+  BellIcon,
   ChartColumnIcon,
   CopyPlusIcon,
   EraserIcon,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { SavedQueryAlertsDialog } from "@/alerts/SavedQueryAlertsDialog";
 import { IconButton } from "@/components/IconButton";
 import { InlineEdit } from "@/components/InlineEdit";
 import { Loading } from "@/components/Loading";
@@ -165,7 +167,8 @@ function describeResult({ columns, rows, truncated, durationMs }: QueryResult): 
  * included, are saved over it where it runs; on another database, or any other query, they're
  * saved as a new one. Its name and description are changed where they stand, by clicking
  * them, and saved at once. Its history, each SQL, name, description and sharing it had, opens from
- * beside it, where an older value is restored, a restored SQL replacing the editor's. One `user`
+ * beside it, where an older value is restored, a restored SQL replacing the editor's, and so do the
+ * alerts that run it, `user`'s private ones and everyone's public ones. One `user`
  * can change can be deleted too, which closes it but keeps its SQL and result in the editor.
  *
  * Picking **Multi-database** (`?multi`) runs queries on every visible database at once, through
@@ -228,6 +231,7 @@ export function ExplorePage({ user }: { user: Me }) {
   const [saveDialog, setSaveDialog] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [historyDialog, setHistoryDialog] = useState(false);
+  const [alertsDialog, setAlertsDialog] = useState(false);
   // Why the open saved query's name or description couldn't be saved, if it couldn't.
   const [detailsError, setDetailsError] = useState<{ id: string; message: string } | null>(null);
   const saves = useRef(0);
@@ -721,6 +725,15 @@ export function ExplorePage({ user }: { user: Me }) {
                     }}
                   />
                 ) : null}
+                {savedQuery ? (
+                  <IconButton
+                    label="Alerts"
+                    icon={<BellIcon />}
+                    onClick={() => {
+                      setAlertsDialog(true);
+                    }}
+                  />
+                ) : null}
                 {savedQuery?.canEdit ? (
                   <IconButton
                     label="Delete the saved query"
@@ -814,6 +827,14 @@ export function ExplorePage({ user }: { user: Me }) {
                   }
                   setOpened(saved);
                 }}
+              />
+            )}
+
+            {alertsDialog && savedQuery && (
+              <SavedQueryAlertsDialog
+                user={user}
+                query={savedQuery}
+                onOpenChange={setAlertsDialog}
               />
             )}
 

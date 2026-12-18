@@ -1447,6 +1447,54 @@ test("shows the open saved query's history, and a restored SQL replaces the edit
   });
 });
 
+test("shows the alerts that run the open saved query", async () => {
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${savedQueries[0]!.id}`);
+
+  await user.click(await screen.findByRole("button", { name: "Alerts" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Alerts on Daily signups" }));
+  const items = await dialog.findAllByRole("listitem");
+  // Only the alert on this query, not the one on another.
+  expect(items).toHaveLength(1);
+  expect(within(items[0]!).getByText("New signups")).toBeDefined();
+  expect(within(items[0]!).getByText("Triggered")).toBeDefined();
+  expect(within(items[0]!).getByText(/Every 15 minutes, when it returns rows/)).toBeDefined();
+});
+
+test("makes an alert on the open saved query right in its alerts", async () => {
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${savedQueries[0]!.id}`);
+  await user.click(await screen.findByRole("button", { name: "Alerts" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Alerts on Daily signups" }));
+
+  await user.click(await dialog.findByRole("button", { name: "New alert" }));
+  const form = within(dialog.getByRole("form", { name: "New alert" }));
+  // It runs this query, so no other is asked for.
+  expect(form.queryByLabelText("Saved query")).toBeNull();
+  const name = form.getByLabelText("Name");
+  expect(name).toHaveProperty("value", "Daily signups");
+  await user.clear(name);
+  await user.type(name, "Signup spike");
+  await user.click(form.getByRole("button", { name: "Create" }));
+
+  await waitFor(() => {
+    expect(dialog.queryByRole("form", { name: "New alert" })).toBeNull();
+  });
+  const items = dialog.getAllByRole("listitem");
+  expect(
+    items.map((item) => within(item).getByText(/^(New signups|Signup spike)$/).textContent),
+  ).toEqual(["New signups", "Signup spike"]);
+});
+
+test("says when no alerts run the open saved query", async () => {
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${savedQueries[1]!.id}`);
+
+  await user.click(await screen.findByRole("button", { name: "Alerts" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("No alerts run this query yet.")).toBeDefined();
+});
+
 test("Multi-database lists each database's tables under its name, collapsed, and those left out", async () => {
   server.use(twoDatabases);
   const user = userEvent.setup();
