@@ -72,6 +72,28 @@ export function entriesOf<T extends Filed>(
   return entries;
 }
 
+/**
+ * Lays out what a search found, `items`, as {@link entriesOf} does, under the folders they're in,
+ * which are open unless their id is in `closed`. Folders with nothing found in them are left out,
+ * so a folder's size is what was found right inside it. Every row is `fresh`, so what a search
+ * finds fades in.
+ */
+export function foundEntriesOf<T extends Filed>(
+  folders: readonly Folder[],
+  items: readonly T[],
+  closed: ReadonlySet<string> = new Set(),
+): Entry<T>[] {
+  const holding = new Set(
+    items.flatMap((item) => (item.folderId ? pathTo(folders, item.folderId) : [])),
+  );
+  const open = new Set([...holding].filter((id) => !closed.has(id)));
+  return entriesOf(
+    folders.filter((f) => holding.has(f.id)),
+    items,
+    open,
+  ).map((entry) => ({ ...entry, fresh: true }));
+}
+
 /** A folder something can be moved into: its id, `null` for the top, and its path, to show. */
 export interface Destination {
   id: string | null;

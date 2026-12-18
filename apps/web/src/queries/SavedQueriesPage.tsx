@@ -5,6 +5,7 @@ import { type MouseEvent, useState } from "react";
 import { IconButton } from "@/components/IconButton";
 import { Loading } from "@/components/Loading";
 import { ScopeSection } from "@/components/ScopeSection";
+import { SearchBox } from "@/components/SearchBox";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -28,9 +29,10 @@ import {
   FolderActionDialog,
   FolderRow,
 } from "@/folders/FolderRows";
-import { canMove, destinationsOf, type Entry, entriesOf, indentOf } from "@/folders/tree";
+import { canMove, destinationsOf, type Entry, indentOf } from "@/folders/tree";
 import { useFolderDrag } from "@/folders/useFolderDrag";
 import { useFolders } from "@/folders/useFolders";
+import { useSearch } from "@/folders/useSearch";
 import { displayName } from "@/lib/display";
 import { type Loaded, useLoaded } from "@/lib/loaded";
 import { cn } from "@/lib/utils";
@@ -252,12 +254,12 @@ export function SavedQueriesPage({ user }: { user: Me }) {
     },
   });
   const { folders } = filing;
+  const search = useSearch(filing);
   const entries = (scope: QueryScope) =>
-    entriesOf(
+    search.entriesOf(
       folders?.filter((f) => f.scope === scope) ?? [],
       queries?.filter((query) => query.scope === scope) ?? [],
-      filing.open,
-      filing.opened,
+      (query) => [query.name, query.description],
     );
   const privateEntries = entries("private");
   const publicEntries = entries("public");
@@ -284,7 +286,7 @@ export function SavedQueriesPage({ user }: { user: Me }) {
       scope={scope}
       entries={scopeEntries}
       drag={drag}
-      onToggle={filing.toggle}
+      onToggle={search.toggle}
       onFolderAction={onFolderAction}
       onEdit={edit}
       onHistory={showHistory}
@@ -300,14 +302,20 @@ export function SavedQueriesPage({ user }: { user: Me }) {
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        {/* It wraps its own lines before the buttons go under it. */}
+        <div className="min-w-0 flex-[1_1_16rem]">
           <h1 className="text-lg font-semibold">Saved queries</h1>
           <p className="text-sm text-muted-foreground">
             Queries saved to run again, yours first, then those shared with everyone.
           </p>
         </div>
         <div className="flex gap-2">
-          <ExpandFoldersButtons filing={filing} />
+          <SearchBox
+            label="Search saved queries"
+            value={search.search}
+            onChange={search.setSearch}
+          />
+          <ExpandFoldersButtons filing={filing} searching={search.keyword !== ""} />
           <IconButton
             label="New folder"
             icon={<FolderPlusIcon />}
@@ -343,10 +351,15 @@ export function SavedQueriesPage({ user }: { user: Me }) {
         </div>
       )}
       {ready && (queries.length > 0 || folders.length > 0) && (
-        <>
+        // Keyed by the search, so the list fades in each time a search changes it, as a page does.
+        <div
+          key={search.keyword}
+          className={cn("grid gap-4", search.searched && "animate-fade-in")}
+        >
           <ScopeSection
             scope="private"
             count={privateEntries.length}
+            keyword={search.keyword}
             empty="None yet. Queries you save are yours alone until you share them."
           >
             {table("private", privateEntries)}
@@ -354,11 +367,12 @@ export function SavedQueriesPage({ user }: { user: Me }) {
           <ScopeSection
             scope="public"
             count={publicEntries.length}
+            keyword={search.keyword}
             empty="None yet. Queries shared with everyone show here."
           >
             {table("public", publicEntries)}
           </ScopeSection>
-        </>
+        </div>
       )}
 
       {open.kind === "edit" && (

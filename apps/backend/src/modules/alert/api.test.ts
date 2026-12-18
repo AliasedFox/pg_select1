@@ -209,7 +209,7 @@ describe("checking alerts", () => {
         kind: "triggered",
         rowCount: 1,
         truncated: false,
-        alert: { id: created.id },
+        alert: { id: created.id, scope: created.scope },
         savedQuery: { id: query.id, name: query.name },
       },
     ]);

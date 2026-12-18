@@ -19,8 +19,8 @@ import { Dot } from "./Dot";
 import { EVENT_KINDS, formatTime, rowsLabel } from "./labels";
 
 /**
- * Lists what the alerts the signed-in user sees did, newest first, up to the latest 200: each
- * time one triggered, with how many rows its query returned, resolved, or its query started
+ * Lists what the alerts the signed-in user sees did, newest first, up to the latest 200, each
+ * with whether its alert is private or public: each time one triggered, with how many rows its query returned, resolved, or its query started
  * failing, with the error. Clicking one opens its alert's saved query in the explorer, when the
  * user sees it. Opened from the bell in the header.
  */
@@ -53,6 +53,7 @@ export function ActivityPage() {
               <TableRow>
                 <TableHead className="w-48">When</TableHead>
                 <TableHead>Alert</TableHead>
+                <TableHead className="w-28">Visibility</TableHead>
                 <TableHead>What happened</TableHead>
               </TableRow>
             </TableHeader>
@@ -95,6 +96,17 @@ export function ActivityPage() {
                         ) : (
                           <span className="italic">A query you can't see</span>
                         )}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      {/* With the dot the alerts page's headings have for each. */}
+                      <p className="flex items-center gap-2 text-muted-foreground">
+                        <Dot
+                          className={
+                            event.alert.scope === "public" ? "bg-highlight" : "bg-muted-foreground"
+                          }
+                        />
+                        {event.alert.scope === "public" ? "Public" : "Private"}
                       </p>
                     </TableCell>
                     <TableCell className="whitespace-normal">

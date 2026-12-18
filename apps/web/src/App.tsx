@@ -1,7 +1,7 @@
 import type { Me } from "@pg_select1/shared";
 import { type ReactNode, useEffect } from "react";
 
-import { ActivityMenu } from "@/alerts/ActivityMenu";
+import { ActivityLink } from "@/alerts/ActivityLink";
 import { ActivityPage } from "@/alerts/ActivityPage";
 import { AlertsPage } from "@/alerts/AlertsPage";
 import { AccountMenu } from "@/auth/AccountMenu";
@@ -81,7 +81,7 @@ function Shell() {
           {user && <Nav path={path} user={user} />}
           {user && (
             <div className="ml-auto flex items-center gap-3">
-              <ActivityMenu />
+              <ActivityLink current={path === "/activity"} />
               <AccountMenu user={user} />
             </div>
           )}

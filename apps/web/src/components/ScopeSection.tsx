@@ -8,17 +8,20 @@ const headings: Record<QueryScope, { title: string; description: string }> = {
 
 /**
  * One scope's part of a list of saved queries, dashboards or alerts, under a heading saying who sees
- * them, with `empty` in place of its table when it has nothing in it.
+ * them, with `empty` in place of its table when it has nothing in it. While the list is searched
+ * for `keyword`, that says nothing here has it instead.
  */
 export function ScopeSection({
   scope,
   count,
   empty,
+  keyword = "",
   children,
 }: {
   scope: QueryScope;
   count: number;
   empty: string;
+  keyword?: string;
   children: ReactNode;
 }) {
   const { title, description } = headings[scope];
@@ -37,7 +40,7 @@ export function ScopeSection({
       </div>
       {count === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {empty}
+          {keyword ? `Nothing here has “${keyword}” in it.` : empty}
         </div>
       ) : (
         <div className="rounded-lg border">{children}</div>

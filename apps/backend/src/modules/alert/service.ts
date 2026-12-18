@@ -250,6 +250,7 @@ export async function listAlertEvents(user: SessionUser, alertId?: string): Prom
       createdAt: alertEvents.createdAt,
       alertId: alerts.id,
       alertName: alerts.name,
+      alertScope: alerts.scope,
       savedQueryId: alerts.savedQueryId,
     })
     .from(alertEvents)
@@ -266,7 +267,7 @@ export async function listAlertEvents(user: SessionUser, alertId?: string): Prom
     const query = queries.get(row.savedQueryId);
     return {
       id: row.id,
-      alert: { id: row.alertId, name: row.alertName },
+      alert: { id: row.alertId, name: row.alertName, scope: row.alertScope },
       savedQuery: query ? { id: query.id, name: query.name } : null,
       kind: row.kind,
       rowCount: row.rowCount,

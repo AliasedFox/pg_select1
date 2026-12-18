@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { EditorView } from "@codemirror/view";
 import { updateSavedQueryRequest } from "@pg_select1/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -79,6 +79,27 @@ test("says how each query's result is shown", async () => {
   expect(await shownAs("Daily signups")).toBe("Line chart");
   expect(await shownAs("Open orders")).toBe("Number");
   expect(await shownAs("Unpaid invoices")).toBe("Table");
+});
+
+test("searches queries' names and descriptions, case aside", async () => {
+  const user = userEvent.setup();
+  renderApp("/queries");
+
+  await screen.findByRole("link", { name: "Daily signups" });
+  const search = screen.getByRole("searchbox", { name: "Search saved queries" });
+
+  await user.type(search, "Oldest");
+  await waitForElementToBeRemoved(() => screen.queryByRole("link", { name: "Unpaid invoices" }));
+  expect(screen.getByRole("link", { name: "Daily signups" })).toBeDefined();
+  expect(screen.queryByRole("link", { name: "Open orders" })).toBeNull();
+
+  await user.clear(search);
+  await user.type(search, "  open ");
+  await waitForElementToBeRemoved(() => screen.queryByRole("link", { name: "Daily signups" }));
+  expect(screen.getByRole("link", { name: "Open orders" })).toBeDefined();
+
+  await user.clear(search);
+  expect(screen.getByRole("link", { name: "Unpaid invoices" })).toBeDefined();
 });
 
 test("says so when there are none", async () => {
