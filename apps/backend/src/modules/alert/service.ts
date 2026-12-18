@@ -232,6 +232,7 @@ export async function listAlertEvents(user: SessionUser, alertId?: string): Prom
       createdAt: alertEvents.createdAt,
       alertId: alerts.id,
       alertName: alerts.name,
+      savedQueryId: alerts.savedQueryId,
     })
     .from(alertEvents)
     .innerJoin(alerts, eq(alerts.id, alertEvents.alertId))
@@ -239,13 +240,21 @@ export async function listAlertEvents(user: SessionUser, alertId?: string): Prom
     // Ids are UUIDv7s, so they break a tie between events made together in their order.
     .orderBy(sql`${alertEvents.createdAt} DESC, ${alertEvents.id} DESC`)
     .limit(ALERT_EVENT_LIMIT);
-  return rows.map((row) => ({
-    id: row.id,
-    alert: { id: row.alertId, name: row.alertName },
-    kind: row.kind,
-    rowCount: row.rowCount,
-    truncated: row.truncated,
-    error: row.error,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  const queries = await findVisibleSavedQueries(
+    rows.map((row) => row.savedQueryId),
+    user,
+  );
+  return rows.map((row) => {
+    const query = queries.get(row.savedQueryId);
+    return {
+      id: row.id,
+      alert: { id: row.alertId, name: row.alertName },
+      savedQuery: query ? { id: query.id, name: query.name } : null,
+      kind: row.kind,
+      rowCount: row.rowCount,
+      truncated: row.truncated,
+      error: row.error,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
 }

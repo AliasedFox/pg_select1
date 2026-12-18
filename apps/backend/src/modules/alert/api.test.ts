@@ -205,7 +205,13 @@ describe("checking alerts", () => {
     // It's when the alert was last changed, not run.
     expect(triggered.updatedAt).toBe(created.updatedAt);
     expect(await eventsOf(created.id, cookie)).toMatchObject([
-      { kind: "triggered", rowCount: 1, truncated: false, alert: { id: created.id } },
+      {
+        kind: "triggered",
+        rowCount: 1,
+        truncated: false,
+        alert: { id: created.id },
+        savedQuery: { id: query.id, name: query.name },
+      },
     ]);
 
     // Not due again until its interval has passed, and still triggered when it is.
@@ -287,6 +293,10 @@ describe("checking alerts", () => {
     const failed = await get(created.id, viewer.cookie);
     expect(failed).toMatchObject({ state: "error", savedQuery: null });
     expect(failed.lastError).toContain("There's no such saved query");
+    // Nor do its events lead the viewer to it.
+    expect(await eventsOf(created.id, viewer.cookie)).toMatchObject([
+      { kind: "error", savedQuery: null },
+    ]);
   });
 
   test("shows only the events of alerts the caller sees", async () => {

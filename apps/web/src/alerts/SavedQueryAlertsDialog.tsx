@@ -1,5 +1,5 @@
 import type { Alert, Me, SavedQuery } from "@pg_select1/shared";
-import { BellIcon, PlusIcon } from "lucide-react";
+import { BellIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type MouseEvent, useMemo, useState } from "react";
 
 import { Loading } from "@/components/Loading";
@@ -11,13 +11,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { describeError } from "@/lib/api";
 import { useLoaded } from "@/lib/loaded";
 import { cn } from "@/lib/utils";
 import { ScopeBadge } from "@/queries/SavedQueryDialogs";
 import { navigate } from "@/router";
 
 import { AlertForm } from "./AlertDialogs";
-import { createAlert, fetchAlertsOn } from "./api";
+import { createAlert, deleteAlert, fetchAlertsOn } from "./api";
 import { Dot } from "./Dot";
 import { CONDITION_LABELS, formatTime, intervalLabel, STATES } from "./labels";
 
@@ -25,7 +26,8 @@ import { CONDITION_LABELS, formatTime, intervalLabel, STATES } from "./labels";
  * Shows the alerts that run a saved query, by name: `user`'s own private ones and everyone's
  * public ones, each with who sees it, how often it runs, when it triggers, how its last run went
  * and, when it isn't `user`'s, who made it. A new one is made on the query right there, in a form
- * the dialog grows to show, and joins the list; they're changed on the Alerts page, which it
+ * the dialog grows to show, and joins the list, and one `user` can change is deleted there too,
+ * once they've confirmed it in its place in the list; they're changed on the Alerts page, which it
  * links to.
  */
 export function SavedQueryAlertsDialog({
@@ -42,10 +44,31 @@ export function SavedQueryAlertsDialog({
   // Those made here since it loaded, which fade in as they join the list.
   const [made, setMade] = useState<Alert[]>([]);
   const [adding, setAdding] = useState(false);
+  // Those deleted here since it loaded.
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
+  // The one asked to be deleted, waiting to be confirmed or deleting, and why it couldn't be.
+  const [deleting, setDeleting] = useState<{
+    id: string;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
   const alerts =
     loaded.kind === "loaded"
-      ? [...loaded.value, ...made].sort((a, b) => a.name.localeCompare(b.name))
+      ? [...loaded.value, ...made]
+          .filter((a) => !deleted.has(a.id))
+          .sort((a, b) => a.name.localeCompare(b.name))
       : undefined;
+
+  async function confirmDelete(id: string) {
+    setDeleting({ id, busy: true, error: null });
+    try {
+      await deleteAlert(id);
+      setDeleted((current) => new Set(current).add(id));
+      setDeleting(null);
+    } catch (failure) {
+      setDeleting({ id, busy: false, error: describeError(failure) });
+    }
+  }
   const fresh = new Set(made.map((a) => a.id));
 
   return (
@@ -92,6 +115,7 @@ export function SavedQueryAlertsDialog({
           >
             {alerts.map((alert) => {
               const state = STATES[alert.state ?? "pending"];
+              const asked = deleting?.id === alert.id ? deleting : null;
               return (
                 <li
                   key={alert.id}
@@ -109,6 +133,22 @@ export function SavedQueryAlertsDialog({
                         <Dot className={state.dot} />
                         {state.label}
                       </span>
+                      {alert.canEdit && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Delete ${alert.name}`}
+                          title="Delete"
+                          disabled={asked !== null}
+                          className="-my-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => {
+                            setDeleting({ id: alert.id, busy: false, error: null });
+                          }}
+                        >
+                          <Trash2Icon aria-hidden />
+                        </Button>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {intervalLabel(alert.intervalMinutes)}, when it{" "}
@@ -128,6 +168,49 @@ export function SavedQueryAlertsDialog({
                       <p className="line-clamp-2 text-xs text-destructive" title={alert.lastError}>
                         {alert.lastError}
                       </p>
+                    )}
+                    {asked && (
+                      <fieldset
+                        aria-label={`Delete ${alert.name}`}
+                        className="mt-1 flex animate-fade-in flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+                      >
+                        <span className="mr-auto">
+                          Delete it?{" "}
+                          <span className="text-muted-foreground">
+                            {alert.scope === "public"
+                              ? "It's gone for everyone, with its activity."
+                              : "Its activity goes with it."}
+                          </span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={asked.busy}
+                          onClick={() => {
+                            setDeleting(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          disabled={asked.busy}
+                          onClick={() => void confirmDelete(alert.id)}
+                        >
+                          {asked.busy ? "Deleting…" : "Delete"}
+                        </Button>
+                        {asked.error && (
+                          <p
+                            role="alert"
+                            className="w-full animate-fade-in text-xs text-destructive"
+                          >
+                            Couldn't delete it: {asked.error}
+                          </p>
+                        )}
+                      </fieldset>
                     )}
                   </div>
                 </li>

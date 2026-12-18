@@ -1,3 +1,5 @@
+import { type MouseEvent } from "react";
+
 import { Loading } from "@/components/Loading";
 import {
   Table,
@@ -8,6 +10,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLoaded } from "@/lib/loaded";
+import { cn } from "@/lib/utils";
+import { explorePath } from "@/queries/api";
+import { navigate } from "@/router";
 
 import { fetchAlertEvents } from "./api";
 import { Dot } from "./Dot";
@@ -16,7 +21,8 @@ import { EVENT_KINDS, formatTime, rowsLabel } from "./labels";
 /**
  * Lists what the alerts the signed-in user sees did, newest first, up to the latest 200: each
  * time one triggered, with how many rows its query returned, resolved, or its query started
- * failing, with the error. Opened from the bell in the header.
+ * failing, with the error. Clicking one opens its alert's saved query in the explorer, when the
+ * user sees it. Opened from the bell in the header.
  */
 export function ActivityPage() {
   const events = useLoaded(fetchAlertEvents);
@@ -53,13 +59,43 @@ export function ActivityPage() {
             <TableBody>
               {events.value.map((event) => {
                 const kind = EVENT_KINDS[event.kind];
+                const href = event.savedQuery && explorePath(undefined, event.savedQuery.id);
                 return (
-                  <TableRow key={event.id}>
+                  <TableRow
+                    key={event.id}
+                    className={cn(href && "cursor-pointer")}
+                    onClick={() => {
+                      if (href) navigate(href);
+                    }}
+                  >
                     <TableCell className="text-muted-foreground">
                       <time dateTime={event.createdAt}>{formatTime(event.createdAt)}</time>
                     </TableCell>
-                    <TableCell className="font-medium break-words whitespace-normal">
-                      {event.alert.name}
+                    <TableCell className="break-words whitespace-normal">
+                      {/* A link, for the keyboard; the whole row takes a click too. */}
+                      {href ? (
+                        <a
+                          href={href}
+                          className="font-medium underline-offset-4 hover:underline"
+                          onClick={(click: MouseEvent) => {
+                            // The row would go there too.
+                            click.stopPropagation();
+                            click.preventDefault();
+                            navigate(href);
+                          }}
+                        >
+                          {event.alert.name}
+                        </a>
+                      ) : (
+                        <p className="font-medium">{event.alert.name}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {event.savedQuery ? (
+                          event.savedQuery.name
+                        ) : (
+                          <span className="italic">A query you can't see</span>
+                        )}
+                      </p>
                     </TableCell>
                     <TableCell className="whitespace-normal">
                       <p className="flex items-center gap-2">
