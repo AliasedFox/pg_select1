@@ -995,11 +995,13 @@ export type UpdateAlertRequest = z.input<typeof updateAlertRequest>;
 /**
  * One change of an alert's state, as `GET /api/alert-events` answers it: it triggered, resolved
  * or its query started failing, with how many rows its query answered, up to the row cap
- * (`truncated` past it), or the error.
+ * (`truncated` past it), or the error. `savedQuery` is the query its alert runs, `null` when the
+ * caller doesn't see it, as for {@link alert}.
  */
 export const alertEvent = z.object({
   id: z.string(),
   alert: z.object({ id: z.string(), name: z.string() }),
+  savedQuery: z.object({ id: z.string(), name: z.string() }).nullable(),
   kind: alertEventKind,
   rowCount: z.number().int().nullable(),
   truncated: z.boolean(),

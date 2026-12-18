@@ -584,6 +584,7 @@ export const alertEvents: AlertEvent[] = [
   {
     id: "0199a1b2-0000-7000-8000-000000000213",
     alert: { id: "0199a1b2-0000-7000-8000-000000000201", name: "New signups" },
+    savedQuery: { id: "0199a1b2-0000-7000-8000-0000000000a1", name: "Daily signups" },
     kind: "triggered",
     rowCount: 3,
     truncated: false,
@@ -593,6 +594,7 @@ export const alertEvents: AlertEvent[] = [
   {
     id: "0199a1b2-0000-7000-8000-000000000212",
     alert: { id: "0199a1b2-0000-7000-8000-000000000202", name: "Unpaid invoices" },
+    savedQuery: { id: "0199a1b2-0000-7000-8000-0000000000a3", name: "Unpaid invoices" },
     kind: "error",
     rowCount: null,
     truncated: false,
@@ -602,6 +604,7 @@ export const alertEvents: AlertEvent[] = [
   {
     id: "0199a1b2-0000-7000-8000-000000000211",
     alert: { id: "0199a1b2-0000-7000-8000-000000000201", name: "New signups" },
+    savedQuery: { id: "0199a1b2-0000-7000-8000-0000000000a1", name: "Daily signups" },
     kind: "resolved",
     rowCount: 0,
     truncated: false,

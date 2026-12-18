@@ -1486,6 +1486,44 @@ test("makes an alert on the open saved query right in its alerts", async () => {
   ).toEqual(["New signups", "Signup spike"]);
 });
 
+test("deletes an alert on the open saved query right in its alerts, once confirmed", async () => {
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${savedQueries[0]!.id}`);
+  await user.click(await screen.findByRole("button", { name: "Alerts" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Alerts on Daily signups" }));
+
+  await user.click(await dialog.findByRole("button", { name: "Delete New signups" }));
+  const confirm = within(dialog.getByRole("group", { name: "Delete New signups" }));
+  await user.click(confirm.getByRole("button", { name: "Cancel" }));
+  expect(dialog.queryByRole("group", { name: "Delete New signups" })).toBeNull();
+
+  await user.click(dialog.getByRole("button", { name: "Delete New signups" }));
+  await user.click(
+    within(dialog.getByRole("group", { name: "Delete New signups" })).getByRole("button", {
+      name: "Delete",
+    }),
+  );
+  expect(await dialog.findByText("No alerts run this query yet.")).toBeDefined();
+});
+
+test("says why an alert couldn't be deleted, and keeps it", async () => {
+  server.use(
+    http.delete("/api/alerts/:id", () =>
+      HttpResponse.json({ error: "Only its owner can delete it" }, { status: 403 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp(`/explore?query=${savedQueries[0]!.id}`);
+  await user.click(await screen.findByRole("button", { name: "Alerts" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Alerts on Daily signups" }));
+
+  await user.click(await dialog.findByRole("button", { name: "Delete New signups" }));
+  const confirm = within(dialog.getByRole("group", { name: "Delete New signups" }));
+  await user.click(confirm.getByRole("button", { name: "Delete" }));
+  expect((await confirm.findByRole("alert")).textContent).toContain("Only its owner can delete it");
+  expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+});
+
 test("says when no alerts run the open saved query", async () => {
   const user = userEvent.setup();
   renderApp(`/explore?query=${savedQueries[1]!.id}`);
