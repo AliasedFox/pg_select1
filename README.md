@@ -93,7 +93,7 @@ but the project runs. You need [Bun](https://bun.sh) 1.3 or later and Docker.
 
 ```sh
 bun install
-bun run up       # Postgres, migrations, API, web app, Storybook and pgweb, with hot reload
+bun run up       # Postgres, migrations, API, web app and Storybook, with hot reload
 bun run user:add you@example.com --admin   # in another terminal: the first admin
 ```
 
@@ -124,13 +124,11 @@ Then open:
 | Web app               | http://localhost:5190                                    |
 | API health check      | http://localhost:3100/health                             |
 | Storybook             | http://localhost:6026                                    |
-| pgweb (temporary)     | http://localhost:8091                                    |
 | pg_select1's Postgres | `postgresql://select1:select1@localhost:5440/pg_select1` |
 
 The role is `select1`, not `pg_select1`, because Postgres reserves role names
-starting with `pg_`. pgweb browses pg_select1's own database until pg_select1
-can do it itself, then it goes. `bun run check` runs the typecheck, linter,
-format check and tests.
+starting with `pg_`. `bun run check` runs the typecheck, linter, format check
+and tests.
 
 ## Use it from an AI client (MCP)
 

@@ -190,7 +190,7 @@ Backend tests are integration tests over HTTP (`request()` from `test/api.ts`), 
 ## Local development
 
 - **Docker** and **Docker Compose** (`compose.yaml`, `Dockerfile.dev`): `bun run up` starts pg_select1's Postgres and a sample target Postgres seeded with demo data, runs migrations, then the API, web app and Storybook with hot reload through `docker compose up --watch`, which stops them all on Ctrl+C.
-- **pgweb** (temporary): browses and queries pg_select1's own database on 8091 until pg_select1's explorer can. Then it's removed, and the stack uses pg_select1 itself on the sample target. The sample target is a database at `localhost:5441` from the API, and at `sample:5432` from pg_select1's database, since postgres_fdw connects from inside the `db` container.
+- The sample target is a database at `localhost:5441` from the API, and at `sample:5432` from pg_select1's database, since postgres_fdw connects from inside the `db` container.
 - A **Claude Code `Stop` hook** (`.claude/settings.json`) applies new migrations to the stack's database after each reply.
 
 | Service                 | Port |
@@ -200,7 +200,6 @@ Backend tests are integration tests over HTTP (`request()` from `test/api.ts`), 
 | API (and built web app) | 3100 |
 | Web (Vite dev server)   | 5190 |
 | Storybook               | 6026 |
-| pgweb (temporary)       | 8091 |
 
 ## Distribution
 

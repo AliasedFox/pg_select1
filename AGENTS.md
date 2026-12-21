@@ -30,22 +30,20 @@ TypeScript on Bun, as runtime and package manager: `bun install`, `bun add`, `bu
 
 Run from the repo root unless noted.
 
-| Command                | What it does                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `bun run up`           | The local stack in Docker with hot reload: Postgres, migrations, API, web, Storybook, pgweb |
-| `bun run down`         | Stops it                                                                                    |
-| `bun run dev`          | API and web dev server without Docker (needs `apps/backend/.env` and a Postgres)            |
-| `bun run check`        | Typecheck, lint, format check and tests, each one's output prefixed with its name           |
-| `bun run lint:fix`     | oxlint, type-aware, fixing what it can                                                      |
-| `bun run format`       | oxfmt over everything                                                                       |
-| `bun run build`        | Builds the web app into `apps/web/dist`                                                     |
-| `bun run build:binary` | Builds the web app, then `apps/backend/dist/pg_select1`, one executable with it embedded    |
+| Command                | What it does                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `bun run up`           | The local stack in Docker with hot reload: Postgres, migrations, API, web, Storybook     |
+| `bun run down`         | Stops it                                                                                 |
+| `bun run dev`          | API and web dev server without Docker (needs `apps/backend/.env` and a Postgres)         |
+| `bun run check`        | Typecheck, lint, format check and tests, each one's output prefixed with its name        |
+| `bun run lint:fix`     | oxlint, type-aware, fixing what it can                                                   |
+| `bun run format`       | oxfmt over everything                                                                    |
+| `bun run build`        | Builds the web app into `apps/web/dist`                                                  |
+| `bun run build:binary` | Builds the web app, then `apps/backend/dist/pg_select1`, one executable with it embedded |
 
 In `apps/backend`: `bun run db:generate <name>`, `bun run db:migrate` (Drizzle, see below). In `apps/web`: `bun run storybook`.
 
-Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026, pgweb 8091.
-
-- pgweb (http://localhost:8091) is temporary: it browses pg_select1's own database until pg_select1's explorer can, then it goes. Don't build on it.
+Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026.
 
 - Run drizzle-kit with `bun --bun drizzle-kit ...` (`db:generate` does), so it loads the TypeScript schema with Bun.
 - Backend tests start their own Postgres with Testcontainers (`apps/backend/test/setup.ts`), so Docker must be running. Tests of fdw queries put the target databases on a Docker network shared with pg_select1's, since postgres_fdw connects from inside its container. Drive the API through `request()` from `test/api.ts`.

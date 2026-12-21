@@ -1,6 +1,6 @@
 # The local stack: `bun run up` starts it with hot reload (`docker compose up --watch`), and Ctrl+C
 # stops it.
-# Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026, pgweb 8091.
+# Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026.
 name: pg_select1
 
 services:
@@ -68,17 +68,6 @@ services:
       - "6026:6026"
     develop:
       watch: *watch
-
-  # Temporary: pgweb, to browse and query pg_select1's database until pg_select1 can do it itself.
-  # http://localhost:8091. Remove it once the explorer works (see docs/stack.md).
-  pgweb:
-    image: sosedoff/pgweb:0.17.0
-    environment:
-      PGWEB_DATABASE_URL: postgresql://select1:select1@db:5432/pg_select1?sslmode=disable
-    ports:
-      - "8091:8081"
-    depends_on:
-      db: { condition: service_healthy }
 
 volumes:
   db:
