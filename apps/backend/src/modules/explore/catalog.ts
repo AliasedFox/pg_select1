@@ -13,7 +13,7 @@ import {
 
 import type { SessionUser } from "../../auth";
 import type { Job } from "../../job";
-import { cronEvery, scheduleJob } from "../../jobs";
+import { cronEvery } from "../../jobs";
 import type { PooledTarget } from "../../targets";
 import { explorableTarget, listTargets } from "../database/service";
 import { readSettings } from "../settings/service";
@@ -201,27 +201,43 @@ export async function findTables(
   return { tables: page, total: matching.length, fetched: page.length };
 }
 
-const REFRESH_JOB = "explore-refresh-catalogs";
+// How often the job checks whether the catalog is due a read: every interval an admin can pick
+// is a multiple of it.
+const CHECK_MINUTES = 15;
+
+// Whether this process has read the catalogs since it started. Until it has they're empty, so its
+// first job reads them whenever it runs, as the one sent on start does.
+let readSinceStart = false;
+
+/**
+ * Answers whether the catalog is due a read at `at`, when it's read every `minutes`: when the
+ * check `at` is closest to falls on a multiple of `minutes` since midnight UTC, so that every
+ * hour reads on the hour and every 4 hours at 00:00, 04:00 and so on, whenever it was set.
+ * Rounding to the closest check keeps a job that runs a few minutes late to its slot.
+ */
+export function catalogRefreshDue(at: Date, minutes: number): boolean {
+  const ofDay = at.getUTCHours() * 60 + at.getUTCMinutes() + at.getUTCSeconds() / 60;
+  // Past 23:52 this rounds to 1440, midnight, which every interval divides.
+  const check = Math.round(ofDay / CHECK_MINUTES) * CHECK_MINUTES;
+  return check % minutes === 0;
+}
 
 /**
  * Reads every database's catalog into memory as the API starts, and as often as the settings
- * say, every 15 minutes unless an admin changes it.
+ * say, every 15 minutes unless an admin changes it. pg-boss sends it every 15 minutes, and it
+ * reads only when {@link catalogRefreshDue}, so a changed setting applies from the next check
+ * without its schedule changing.
  */
 export const refreshCatalogsJob: Job = {
-  name: REFRESH_JOB,
-  schedule: async () => cronEvery((await readSettings()).catalogRefreshMinutes),
+  name: "explore-refresh-catalogs",
+  schedule: cronEvery(CHECK_MINUTES),
   runOnStart: true,
   // One refresh at a time, and one waiting at most: a second waiting would read the same.
   queue: { policy: "stately" },
-  handler: refreshCatalogs,
+  handler: async () => {
+    const { catalogRefreshMinutes } = await readSettings();
+    if (readSinceStart && !catalogRefreshDue(new Date(), catalogRefreshMinutes)) return;
+    await refreshCatalogs();
+    readSinceStart = true;
+  },
 };
-
-/**
- * Reads every database's catalog every `minutes` from now on, as when an admin changes how
- * often.
- *
- * @throws {Error} as {@link cronEvery}, for minutes a cron step can't keep to.
- */
-export async function scheduleCatalogRefresh(minutes: number): Promise<void> {
-  await scheduleJob(REFRESH_JOB, cronEvery(minutes));
-}

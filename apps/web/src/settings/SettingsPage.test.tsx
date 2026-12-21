@@ -47,7 +47,7 @@ test("says why when the settings can't be saved", async () => {
   renderApp("/settings");
 
   await user.click(await screen.findByRole("combobox", { name: "Read the catalog" }));
-  await user.click(await screen.findByRole("option", { name: "Every 5 minutes" }));
+  await user.click(await screen.findByRole("option", { name: "Every 4 hours" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect((await screen.findByRole("alert")).textContent).toBe("Only admins can do that");
