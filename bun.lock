@@ -16,6 +16,7 @@
       "name": "@pg_select1/backend",
       "version": "0.0.0",
       "dependencies": {
+        "@better-auth/drizzle-adapter": "1.7.25",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@pg_select1/shared": "workspace:*",
         "better-auth": "^1.7.25",

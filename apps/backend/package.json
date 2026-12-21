@@ -14,6 +14,7 @@
     "build:binary": "bun scripts/compile.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.25",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@pg_select1/shared": "workspace:*",
     "better-auth": "^1.7.25",
