@@ -110,6 +110,9 @@ export const users = snakeCase.table(
     image: text(),
     role: text({ enum: roles }).notNull().default("viewer"),
     theme: text({ enum: themes }).notNull().default("system"),
+    // When the newest alert event they've seen on the activity page was made; those since are
+    // unread. Unset for someone who's never opened it, for whom those since they joined are.
+    activitySeenAt: at(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

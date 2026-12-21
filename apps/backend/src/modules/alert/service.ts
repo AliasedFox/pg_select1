@@ -7,15 +7,17 @@ import {
   type AlertState,
   type createAlertRequest,
   type QueryScope,
+  UNREAD_ACTIVITY_LIMIT,
+  type UnreadActivity,
   type updateAlertRequest,
 } from "@pg_select1/shared";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, gt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { SessionUser } from "../../auth";
 import { db, insertedRow } from "../../db";
 import { HttpError } from "../../endpoint";
-import { alertEvents, alerts } from "../../schema";
+import { alertEvents, alerts, users } from "../../schema";
 import { folderFor } from "../folder/service";
 import { findVisibleSavedQueries, getSavedQuery } from "../query/service";
 
@@ -232,6 +234,11 @@ export async function deleteAlert(id: string, user: SessionUser): Promise<void> 
   await db.delete(alerts).where(eq(alerts.id, id));
 }
 
+// Which alerts' events `user` sees: those of the alerts they see.
+function visibleTo(user: SessionUser) {
+  return or(eq(alerts.scope, "public"), eq(alerts.ownerId, user.id));
+}
+
 const notACursor = "That's not where any events start";
 
 /**
@@ -268,7 +275,6 @@ export async function listAlertEvents(
   { alertId, before, limit = ALERT_EVENT_LIMIT }: AlertEventsWanted = {},
 ): Promise<AlertEventList> {
   if (alertId) await findVisible(alertId, user);
-  const visible = or(eq(alerts.scope, "public"), eq(alerts.ownerId, user.id));
   const rows = await db
     .select({
       id: alertEvents.id,
@@ -286,7 +292,7 @@ export async function listAlertEvents(
     .innerJoin(alerts, eq(alerts.id, alertEvents.alertId))
     .where(
       and(
-        visible,
+        visibleTo(user),
         alertId ? eq(alerts.id, alertId) : undefined,
         before
           ? sql`(${alertEvents.createdAt}, ${alertEvents.id}) < (${before.at}::timestamptz, ${before.id}::uuid)`
@@ -317,4 +323,46 @@ export async function listAlertEvents(
     };
   });
   return { events, next: last ? `${last.createdAt.toISOString()}_${last.id}` : null };
+}
+
+/**
+ * Answers when the newest event `user` has seen on the activity page was made, and how many
+ * events of the alerts they see were made since, up to {@link UNREAD_ACTIVITY_LIMIT}: the bell's
+ * count.
+ */
+export async function getUnreadActivity(user: SessionUser): Promise<UnreadActivity> {
+  const row = await db.query.users.findFirst({
+    columns: { activitySeenAt: true, createdAt: true },
+    where: { id: user.id },
+  });
+  if (!row) throw new HttpError(401, "Sign in first");
+  // Someone who's never looked hasn't seen what happened since they joined.
+  const seenAt = row.activitySeenAt ?? row.createdAt;
+  // Counts only so many, so a long unread list costs no more than a short one.
+  const unread = db
+    .select({ id: alertEvents.id })
+    .from(alertEvents)
+    .innerJoin(alerts, eq(alerts.id, alertEvents.alertId))
+    .where(and(visibleTo(user), gt(alertEvents.createdAt, seenAt)))
+    .limit(UNREAD_ACTIVITY_LIMIT)
+    .as("unread");
+  const [counted] = await db.select({ count: sql<number>`count(*)::int` }).from(unread);
+  return { count: counted?.count ?? 0, seenAt: seenAt.toISOString() };
+}
+
+/**
+ * Counts the events made up to `at` as seen by `user`, answering their unread activity as it is
+ * now. What they've seen only moves forward, so a tab opened earlier can't make events unread
+ * again, and never past now.
+ */
+export async function markActivitySeen(user: SessionUser, at: string): Promise<UnreadActivity> {
+  // Now by the API's clock, which events are made by, rather than the database's.
+  const upTo = new Date(Math.min(Date.parse(at), Date.now()));
+  await db
+    .update(users)
+    .set({
+      activitySeenAt: sql`greatest(coalesce(${users.activitySeenAt}, ${users.createdAt}), ${upTo.toISOString()}::timestamptz)`,
+    })
+    .where(eq(users.id, user.id));
+  return getUnreadActivity(user);
 }

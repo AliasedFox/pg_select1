@@ -1,4 +1,9 @@
-import { ALERT_EVENT_LIMIT, createAlertRequest, updateAlertRequest } from "@pg_select1/shared";
+import {
+  ALERT_EVENT_LIMIT,
+  createAlertRequest,
+  markActivitySeenRequest,
+  updateAlertRequest,
+} from "@pg_select1/shared";
 import { z } from "zod";
 
 import { type Endpoint, parseRequest, readBody } from "../../endpoint";
@@ -6,9 +11,11 @@ import {
   createAlert,
   deleteAlert,
   getAlert,
+  getUnreadActivity,
   alertEventCursor,
   listAlertEvents,
   listAlerts,
+  markActivitySeen,
   updateAlert,
 } from "./service";
 
@@ -34,7 +41,8 @@ const eventsQuery = z.object({
 /**
  * Alerts, for anyone signed in: listing the ones they see (every public one and their own
  * private ones), all of them or those on one saved query, making one on a saved query, changing it, deleting it, and the events of their
- * state changing, newest first, a page at a time. Viewers make private alerts only; editors and admins can also
+ * state changing, newest first, a page at a time, with how many of those are new to them since
+ * they last looked and a way to mark them seen. Viewers make private alerts only; editors and admins can also
  * share them with everyone and change any public one.
  */
 export const endpoints: Endpoint[] = [
@@ -91,6 +99,21 @@ export const endpoints: Endpoint[] = [
     access: "user",
     handler: async (c, user) => {
       return c.json(await listAlertEvents(user, parseRequest(eventsQuery, c.req.query())));
+    },
+  },
+  {
+    method: "get",
+    path: "/api/alert-events/unread",
+    access: "user",
+    handler: async (c, user) => c.json(await getUnreadActivity(user)),
+  },
+  {
+    method: "post",
+    path: "/api/alert-events/seen",
+    access: "user",
+    handler: async (c, user) => {
+      const { at } = parseRequest(markActivitySeenRequest, await readBody(c));
+      return c.json(await markActivitySeen(user, at));
     },
   },
 ];

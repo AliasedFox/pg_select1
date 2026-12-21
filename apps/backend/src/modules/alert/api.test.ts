@@ -1,13 +1,20 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { alert, alertEventList, alertList, errorResponse, savedQuery } from "@pg_select1/shared";
+import {
+  alert,
+  alertEventList,
+  alertList,
+  errorResponse,
+  savedQuery,
+  unreadActivity,
+} from "@pg_select1/shared";
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
 
 import { request, signedInAs } from "../../../test/api";
 import { addTarget, createTarget } from "../../../test/mcp";
 import { db } from "../../db";
-import { alertEvents, alerts } from "../../schema";
+import { alertEvents, alerts, users } from "../../schema";
 import { checkAlerts } from "./check";
 
 function json(body: unknown, cookie: string, method = "POST"): RequestInit {
@@ -363,5 +370,81 @@ describe("checking alerts", () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+});
+
+describe("unread activity", () => {
+  async function unread(cookie: string) {
+    const res = await request("/api/alert-events/unread", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    return unreadActivity.parse(await res.json());
+  }
+
+  async function markSeen(at: string, cookie: string) {
+    const res = await request("/api/alert-events/seen", json({ at }, cookie));
+    expect(res.status).toBe(200);
+    return unreadActivity.parse(await res.json());
+  }
+
+  // Makes `count` events of an alert, a second apart from `from` on.
+  async function eventsAt(alertId: string, from: number, count: number) {
+    await db.insert(alertEvents).values(
+      Array.from({ length: count }, (_, index) => ({
+        alertId,
+        kind: "triggered" as const,
+        createdAt: new Date(from + index * 1000),
+      })),
+    );
+  }
+
+  test("counts the events of alerts the user sees made since they joined, until they look", async () => {
+    const viewer = await signedInAs("viewer");
+    const editor = await signedInAs("editor");
+    // Joined long ago, and never looked: what other tests' public alerts did since is unread too.
+    const joined = Date.UTC(2020, 0, 1);
+    await db
+      .update(users)
+      .set({ createdAt: new Date(joined) })
+      .where(eq(users.id, viewer.id));
+    const before = await unread(viewer.cookie);
+    expect(before.seenAt).toBe(new Date(joined).toISOString());
+    const mine = await create(viewer.cookie, { savedQueryId: (await save(viewer.cookie)).id });
+    const theirs = await create(editor.cookie, { savedQueryId: (await save(editor.cookie)).id });
+    await eventsAt(mine.id, joined + 10_000, 2);
+    // Not those of someone else's private alert, nor those from before they joined.
+    await eventsAt(theirs.id, joined + 10_000, 3);
+    await eventsAt(mine.id, joined - 60_000, 1);
+
+    expect(await unread(viewer.cookie)).toEqual({ count: before.count + 2, seenAt: before.seenAt });
+
+    const seen = new Date(joined + 10_000).toISOString();
+    expect(await markSeen(seen, viewer.cookie)).toEqual({ count: before.count + 1, seenAt: seen });
+    // Never back, and never past now.
+    expect(await markSeen(before.seenAt, viewer.cookie)).toEqual({
+      count: before.count + 1,
+      seenAt: seen,
+    });
+    const later = await markSeen(new Date(Date.now() + 86_400_000).toISOString(), viewer.cookie);
+    expect(later.count).toBe(0);
+    expect(Date.parse(later.seenAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  test("counts no more than 100", async () => {
+    const { id, cookie } = await signedInAs("viewer");
+    const created = await create(cookie, { savedQueryId: (await save(cookie)).id });
+    await db
+      .update(users)
+      .set({ activitySeenAt: new Date(0) })
+      .where(eq(users.id, id));
+    await eventsAt(created.id, Date.UTC(2020, 0, 1), 120);
+
+    expect((await unread(cookie)).count).toBe(100);
+  });
+
+  test("takes only a time", async () => {
+    const { cookie } = await signedInAs("viewer");
+    const res = await request("/api/alert-events/seen", json({ at: "yesterday" }, cookie));
+    expect(res.status).toBe(400);
+    errorResponse.parse(await res.json());
   });
 });

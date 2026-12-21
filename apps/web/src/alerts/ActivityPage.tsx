@@ -1,4 +1,4 @@
-import type { AlertEventList } from "@pg_select1/shared";
+import type { AlertEvent, AlertEventList } from "@pg_select1/shared";
 import { type MouseEvent, useEffect, useState } from "react";
 
 import { Loading } from "@/components/Loading";
@@ -18,9 +18,25 @@ import { cn } from "@/lib/utils";
 import { explorePath } from "@/queries/api";
 import { navigate } from "@/router";
 
-import { fetchAlertEvents } from "./api";
+import { fetchAlertEvents, fetchUnreadActivity } from "./api";
 import { Dot } from "./Dot";
 import { EVENT_KINDS, formatTime, rowsLabel } from "./labels";
+import { markActivitySeen } from "./unread";
+
+// The first page of events, and when the newest the user had seen before was made, to draw the
+// line under what's new by: `null` when that's not known, and then there's no line.
+async function loadFirst(): Promise<{ page: AlertEventList; seenAt: number | null }> {
+  const [page, unread] = await Promise.all([
+    fetchAlertEvents(),
+    fetchUnreadActivity().catch(() => null),
+  ]);
+  return { page, seenAt: unread ? Date.parse(unread.seenAt) : null };
+}
+
+// Whether an event was made since the user last looked.
+function isNew(event: AlertEvent | undefined, seenAt: number | null): boolean {
+  return event !== undefined && seenAt !== null && Date.parse(event.createdAt) > seenAt;
+}
 
 /**
  * Lists what the alerts the signed-in user sees did, newest first, each with whether its alert
@@ -28,9 +44,12 @@ import { EVENT_KINDS, formatTime, rowsLabel } from "./labels";
  * or its query started failing, with the error. It loads the latest 200, then 100 more each time
  * it's scrolled near its end, until there are none left. Clicking one opens its alert's saved
  * query in the explorer, when the user sees it. Opened from the bell in the header.
+ *
+ * A red line runs under the events made since the user last looked, which it then counts as
+ * seen, so the bell's count goes; the line stays until the page is left.
  */
 export function ActivityPage() {
-  const first = useLoaded(fetchAlertEvents);
+  const first = useLoaded(loadFirst);
   // The pages loaded after the first, as the list was scrolled to its end.
   const [later, setLater] = useState<AlertEventList[]>([]);
   const [more, setMore] = useState<
@@ -39,7 +58,9 @@ export function ActivityPage() {
   // What's at the end of the list, to see it come near.
   const [end, setEnd] = useState<HTMLDivElement | null>(null);
 
-  const pages = first.kind === "loaded" ? [first.value, ...later] : [];
+  const pages = first.kind === "loaded" ? [first.value.page, ...later] : [];
+  const seenAt = first.kind === "loaded" ? first.value.seenAt : null;
+  const newest = pages[0]?.events[0];
   const events = pages.flatMap((page) => page.events);
   const firstCount = pages[0]?.events.length ?? 0;
   const next = pages.at(-1)?.next ?? null;
@@ -71,6 +92,15 @@ export function ActivityPage() {
       observer.disconnect();
     };
   }, [end, next, idle]);
+
+  // Once there's something new on screen, it's been seen.
+  const newestUnseen = isNew(newest, seenAt) ? newest?.createdAt : undefined;
+  useEffect(() => {
+    if (!newestUnseen) return;
+    markActivitySeen(newestUnseen).catch(() => {
+      // The bell keeps counting them, and they're new again next time.
+    });
+  }, [newestUnseen]);
 
   return (
     <div className="grid gap-4">
@@ -106,6 +136,11 @@ export function ActivityPage() {
               {events.map((event, index) => {
                 const kind = EVENT_KINDS[event.kind];
                 const href = event.savedQuery && explorePath(undefined, event.savedQuery.id);
+                // The last of the new events, with the line under it, once the next is loaded.
+                const lastNew =
+                  isNew(event, seenAt) &&
+                  index + 1 < events.length &&
+                  !isNew(events[index + 1], seenAt);
                 return (
                   <TableRow
                     key={event.id}
@@ -113,6 +148,7 @@ export function ActivityPage() {
                     className={cn(
                       index >= firstCount && "animate-fade-in",
                       href && "cursor-pointer",
+                      lastNew && "border-b-2 border-b-destructive",
                     )}
                     onClick={() => {
                       if (href) navigate(href);
@@ -158,7 +194,13 @@ export function ActivityPage() {
                         {event.alert.scope === "public" ? "Public" : "Private"}
                       </p>
                     </TableCell>
-                    <TableCell className="whitespace-normal">
+                    <TableCell className={cn("whitespace-normal", lastNew && "relative")}>
+                      {lastNew && (
+                        // On the line, at its end, saying what's above it.
+                        <span className="absolute right-3 -bottom-2 z-10 bg-background px-1 text-xs leading-4 font-medium text-destructive">
+                          New
+                        </span>
+                      )}
                       <p className="flex items-center gap-2">
                         <Dot className={kind.dot} />
                         {kind.label}
