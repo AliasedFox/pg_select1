@@ -96,8 +96,7 @@ function references(
 }
 
 // `users`, `sessions`, `accounts` and `verifications` are Better Auth's tables: it reads and
-// writes them through `pg` (`src/auth.ts` maps its field names to these columns), and this schema
-// owns their DDL like every other table's.
+// writes them with Drizzle (`src/auth.ts`), so their fields keep Better Auth's names.
 
 /** Someone who signs in to pg_select1. */
 export const users = snakeCase.table(
