@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
-import { alertEvents, manyAlertEvents } from "../../test/fixtures";
+import { alertEvents, manyAlertEvents, unread } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -17,7 +17,8 @@ test("shows what the alerts did, newest first, and who sees each alert", async (
   const [header, ...events] = rows.map((row) => row.textContent);
   expect(header).toBe("WhenAlertVisibilityWhat happened");
   expect(events).toHaveLength(3);
-  expect(events[0]).toEndWith("New signupsDaily signupsPrivateTriggered· 3 rows");
+  // The newest is new, with the line under it.
+  expect(events[0]).toEndWith("New signupsDaily signupsPrivateNewTriggered· 3 rows");
   expect(events[1]).toEndWith(
     'Unpaid invoicesUnpaid invoicesPublicFailedrelation "invoices" does not exist',
   );
@@ -71,7 +72,8 @@ test("loads 100 more events at a time as it's scrolled to its end, until there a
   globalThis.IntersectionObserver = InSight;
   const asked: string[] = [];
   server.events.on("request:start", ({ request }) => {
-    if (request.url.includes("/api/alert-events")) asked.push(new URL(request.url).search);
+    const url = new URL(request.url);
+    if (url.pathname === "/api/alert-events") asked.push(url.search);
   });
   server.use(manyAlertEvents(450));
   renderApp("/activity");
@@ -134,6 +136,70 @@ test("doesn't lead to a saved query the user can't see", async () => {
   expect(screen.queryByRole("link", { name: "New signups" })).toBeNull();
 });
 
+// What the page told the API it saw, as it did.
+function seenRequests(): string[] {
+  const seen: string[] = [];
+  server.events.on("request:start", ({ request }) => {
+    if (new URL(request.url).pathname === "/api/alert-events/seen") {
+      void request
+        .clone()
+        .json()
+        .then((body: { at: string }) => seen.push(body.at));
+    }
+  });
+  return seen;
+}
+
+test("draws a red line under what's new since the user last looked, and counts it seen", async () => {
+  const seen = seenRequests();
+  renderApp("/activity");
+
+  const rows = await eventRows(3);
+  const line = screen.getByText("New");
+  expect(rows[0]!.contains(line)).toBe(true);
+  expect(rows[0]!.className).toContain("border-b-destructive");
+  expect(rows[1]!.className).not.toContain("border-b-destructive");
+  await waitFor(() => {
+    expect(seen).toEqual([alertEvents[0]!.createdAt]);
+  });
+  // The line stays while the page is open.
+  expect(screen.getByText("New")).toBeDefined();
+  server.events.removeAllListeners();
+});
+
+test("draws no line and counts nothing seen when there's nothing new", async () => {
+  const seen = seenRequests();
+  server.use(
+    http.get("/api/alert-events/unread", () =>
+      HttpResponse.json({ count: 0, seenAt: alertEvents[0]!.createdAt }),
+    ),
+  );
+  renderApp("/activity");
+
+  await eventRows(3);
+  expect(screen.queryByText("New")).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(seen).toEqual([]);
+  server.events.removeAllListeners();
+});
+
+test("draws the line on a later page when the whole first page is new", async () => {
+  globalThis.IntersectionObserver = InSight;
+  // manyAlertEvents' are an hour apart from the newest: the newest 250 are new.
+  const newest = Date.parse("2026-01-10T09:15:00.000Z");
+  server.use(
+    manyAlertEvents(450),
+    http.get("/api/alert-events/unread", () =>
+      HttpResponse.json({ ...unread, seenAt: new Date(newest - 249.5 * 3_600_000).toISOString() }),
+    ),
+  );
+  renderApp("/activity");
+
+  const rows = await eventRows(450);
+  const line = screen.getByText("New");
+  expect(rows.findIndex((row) => row.contains(line))).toBe(249);
+});
+
 test("says so when nothing has happened yet", async () => {
   server.use(http.get("/api/alert-events", () => HttpResponse.json({ events: [], next: null })));
   renderApp("/activity");
@@ -145,7 +211,7 @@ test("opens from the bell in the header, which is marked while it's open", async
   const user = userEvent.setup();
   renderApp("/explore");
 
-  const bell = await screen.findByRole("link", { name: "Activity" });
+  const bell = await screen.findByRole("link", { name: /^Activity/ });
   expect(bell.getAttribute("aria-current")).toBeNull();
   await user.click(bell);
 

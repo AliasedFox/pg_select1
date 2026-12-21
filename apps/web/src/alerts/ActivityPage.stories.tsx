@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 
 import preview from "../../.storybook/preview";
-import { manyAlertEvents } from "../../test/fixtures";
+import { alertEvents, manyAlertEvents, unread } from "../../test/fixtures";
 import { ActivityPage } from "./ActivityPage";
 
 const meta = preview.meta({
@@ -10,6 +10,16 @@ const meta = preview.meta({
 });
 
 export const Default = meta.story();
+
+export const NothingNew = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get("/api/alert-events/unread", () =>
+        HttpResponse.json({ ...unread, count: 0, seenAt: alertEvents[0]!.createdAt }),
+      ),
+    );
+  },
+});
 
 export const ManyEvents = meta.story({
   beforeEach({ msw }) {

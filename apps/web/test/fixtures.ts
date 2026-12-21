@@ -32,6 +32,8 @@ import {
   updateDatabaseRequest,
   type User,
   type Settings,
+  markActivitySeenRequest,
+  type UnreadActivity,
   updateSettingsRequest,
 } from "@pg_select1/shared";
 import { http, HttpResponse } from "msw";
@@ -659,6 +661,12 @@ export function manyAlertEvents(count: number) {
   });
 }
 
+/**
+ * What `GET /api/alert-events/unread` answers by default: the newest of {@link alertEvents} is
+ * new, the others were seen.
+ */
+export const unread: UnreadActivity = { count: 1, seenAt: "2026-01-10T06:00:00.000Z" };
+
 /** pg_select1's settings as `GET /api/settings` answers them by default: the defaults. */
 export const settings: Settings = { catalogRefreshMinutes: 15 };
 
@@ -862,6 +870,11 @@ export const handlers = [
   }),
   http.delete("/api/alerts/:id", () => new HttpResponse(null, { status: 204 })),
   http.get("/api/alert-events", () => HttpResponse.json({ events: alertEvents, next: null })),
+  http.get("/api/alert-events/unread", () => HttpResponse.json(unread)),
+  http.post("/api/alert-events/seen", async ({ request }) => {
+    const { at } = markActivitySeenRequest.parse(await request.json());
+    return HttpResponse.json({ count: 0, seenAt: at } satisfies UnreadActivity);
+  }),
   http.get("/api/databases", () => HttpResponse.json({ databases })),
   http.post("/api/databases", async ({ request }) => {
     const { password, fdwHostOverride, fdwPortOverride, ...body } = createDatabaseRequest.parse(

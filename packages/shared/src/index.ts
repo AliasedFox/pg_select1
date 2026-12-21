@@ -1039,6 +1039,32 @@ export const alertEventList = z.object({
 export type AlertEventList = z.infer<typeof alertEventList>;
 
 /**
+ * The most unread events `GET /api/alert-events/unread` counts: past it, the bell shows one less
+ * and a plus, as "99+".
+ */
+export const UNREAD_ACTIVITY_LIMIT = 100;
+
+/**
+ * Where the caller is with the activity page, as `GET /api/alert-events/unread` and
+ * `POST /api/alert-events/seen` answer it: when the newest event they've seen there was made,
+ * `seenAt`, and how many events of the alerts they see were made since, up to
+ * {@link UNREAD_ACTIVITY_LIMIT}.
+ */
+export const unreadActivity = z.object({
+  count: z.number().int(),
+  seenAt: z.iso.datetime(),
+});
+
+/** Unread activity, as {@link unreadActivity} parses it. */
+export type UnreadActivity = z.infer<typeof unreadActivity>;
+
+/**
+ * What `POST /api/alert-events/seen` takes: when the newest event the activity page showed was
+ * made, to count those up to it as seen.
+ */
+export const markActivitySeenRequest = z.object({ at: z.iso.datetime() });
+
+/**
  * How often the API can read every database's catalog again, for the SQL editor to complete,
  * in minutes: each a multiple of the 15 minutes the job checks on, and dividing a day.
  */

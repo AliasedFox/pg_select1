@@ -5,6 +5,8 @@ import {
   type AlertEventList,
   alertList,
   type CreateAlertRequest,
+  type UnreadActivity,
+  unreadActivity,
   type UpdateAlertRequest,
 } from "@pg_select1/shared";
 
@@ -54,4 +56,20 @@ export async function fetchAlertEvents(before?: string): Promise<AlertEventList>
     ? `?${new URLSearchParams({ before, limit: String(ALERT_EVENT_PAGE) })}`
     : "";
   return callApi("GET", `/api/alert-events${query}`, alertEventList);
+}
+
+/**
+ * Asks the API how many events of the alerts the signed-in user sees are new since they last
+ * looked at the activity page, and when the newest they saw there was made.
+ */
+export function fetchUnreadActivity(): Promise<UnreadActivity> {
+  return callApi("GET", "/api/alert-events/unread", unreadActivity);
+}
+
+/**
+ * Tells the API the signed-in user has seen the events made up to `at`, answering how many are
+ * still new. Use {@link markActivitySeen} from `./unread`, which tells the bell too.
+ */
+export function sendActivitySeen(at: string): Promise<UnreadActivity> {
+  return callApi("POST", "/api/alert-events/seen", unreadActivity, { at });
 }
