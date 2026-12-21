@@ -1,56 +1,88 @@
-import { Cylinder, Drawing } from "./parts";
-import { ink, shade, surface } from "./style";
+import { Card, Cylinder, Dots, Drawing, Ground, Ring, Sparkle } from "./parts";
+import { faint, fine, ink, inset, shade } from "./style";
 
-// The rack's blades, top to bottom, each with the colors of its two lights.
-const blades = [
-  { y: 128, lights: ["fill-success", "fill-foreground"] },
-  { y: 192, lights: ["fill-highlight", "fill-foreground"] },
-  { y: 256, lights: ["fill-success", "fill-success"] },
-  { y: 320, lights: ["fill-foreground", "fill-highlight"] },
+// The rack's servers, by where their tops are, each with the colors of its two lights.
+const servers = [
+  { y: 104, lights: ["fill-success", "fill-success"] },
+  { y: 174, lights: ["fill-highlight", "fill-success"] },
+  { y: 244, lights: ["fill-success", shade] },
+  { y: 314, lights: [shade, "fill-success"] },
 ];
 
-/** A rack of servers, its lights on, cabled to a database: one of the drawings beside short pages. */
+const cable = "M260 204 C322 204 328 236 328 300";
+
+/**
+ * A rack of servers, its lights on, plugged into a database, and the query it's asking: one of the
+ * drawings beside short pages.
+ */
 export function ServerRack({ className }: { className?: string }) {
   return (
     <Drawing className={className}>
-      {/* the cable, under the rack and the database it runs between */}
-      <path d="M280 220 C350 220 344 300 344 330" {...ink} className="fill-none" strokeWidth={6} />
-      <path
-        d="M280 220 C350 220 344 300 344 330"
-        {...ink}
-        className="fill-none stroke-background"
-        strokeWidth={2}
-        strokeDasharray="2 8"
-      />
+      <Dots x={352} y={186} cols={4} rows={5} />
+      <Ground x={176} y={418} rx={122} />
+      <Ground x={332} y={416} rx={72} />
 
-      {/* the rack, its feet and its blades */}
-      <g {...ink}>
-        <rect x={130} y={398} width={24} height={14} rx={4} className={shade} />
-        <rect x={236} y={398} width={24} height={14} rx={4} className={shade} />
-        <rect x={110} y={112} width={180} height={290} rx={18} className={shade} />
-        <rect x={98} y={102} width={180} height={290} rx={18} className={surface} />
+      {/* the rack, on its feet */}
+      <g {...ink} className="fill-slate">
+        <rect x={104} y={396} width={30} height={22} rx={5} />
+        <rect x={214} y={396} width={30} height={22} rx={5} />
       </g>
-      {blades.map(({ y, lights }) => (
-        <g key={y} {...ink}>
-          <rect x={116} y={y} width={144} height={52} rx={8} className="fill-background" />
-          <path
-            d={[0, 8, 16, 24].map((dx) => `M${132 + dx} ${y + 16} v20`).join(" ")}
-            strokeWidth={2}
-            className="opacity-50"
-          />
-          <rect x={172} y={y + 20} width={40} height={12} rx={4} className={shade} />
-          <circle cx={230} cy={y + 26} r={5} className={lights[0]} strokeWidth={2} />
-          <circle cx={246} cy={y + 26} r={5} className={lights[1]} strokeWidth={2} />
+      <Card x={76} y={86} w={176} h={308} r={20} depth={14} />
+      {servers.map(({ y, lights }) => (
+        <g key={y} {...fine}>
+          <rect x={92} y={y} width={144} height={60} rx={10} strokeWidth={2.5} className={inset} />
+          <circle cx={198} cy={y + 30} r={5.5} className={lights[0]} />
+          <circle cx={217} cy={y + 30} r={5.5} className={lights[1]} />
         </g>
       ))}
 
-      <Cylinder x={344} y={330} rx={38} ry={11} h={60} bands={1} />
-
-      {/* signal, going out from the top of the rack */}
-      <g {...ink} className="fill-none opacity-60" strokeWidth={2}>
-        <path d="M166 82 q22 -18 44 0" />
-        <path d="M152 66 q36 -30 72 0" />
+      {/* what's on each server's front: vents, a screen, drives and more vents */}
+      <g {...fine} strokeWidth={4} className={`fill-none ${faint}`}>
+        <path d="M110 122 v24 M121 122 v24 M132 122 v24 M143 122 v24 M154 122 v24" />
+        <path d="M110 334 h52 M110 344 h52 M110 354 h34" />
       </g>
+      <g {...fine}>
+        <rect x={106} y={187} width={72} height={34} rx={6} className="fill-slate" />
+        <path
+          d="M114 206 h12 l6 -10 l9 18 l7 -12 l4 4 h16"
+          strokeWidth={2.5}
+          className="fill-none stroke-highlight"
+        />
+        {[0, 1, 2, 3].map((i) => (
+          <g key={i}>
+            <rect
+              x={106 + i * 19}
+              y={257}
+              width={14}
+              height={34}
+              rx={4}
+              className={i === 1 ? "fill-highlight" : shade}
+            />
+          </g>
+        ))}
+      </g>
+
+      {/* the cable, plugged into the rack's side and the database's top */}
+      <Cylinder x={328} y={324} rx={56} ry={17} h={76} disks={2} light="fill-success" />
+      <path d={cable} {...ink} strokeWidth={11} className="fill-none" />
+      <path d={cable} {...ink} strokeWidth={5} className="fill-none stroke-highlight" />
+      <g {...ink} className="fill-slate">
+        <rect x={253} y={193} width={14} height={22} rx={4} />
+        <path d="M316 300 h24 v16 a12 5 0 0 1 -24 0 Z" />
+      </g>
+
+      {/* the query */}
+      <g transform="rotate(5 330 112)">
+        <Card x={270} y={90} w={122} h={42} r={13} depth={8} />
+        <text x={284} y={117} className="fill-foreground font-mono text-[17px] font-bold">
+          SELECT 1
+        </text>
+        <rect x={372} y={102} width={7} height={18} rx={1.5} {...fine} className="fill-highlight" />
+      </g>
+
+      <Sparkle x={44} y={136} r={14} />
+      <Sparkle x={290} y={58} r={9} />
+      <Ring x={42} y={326} />
     </Drawing>
   );
 }
