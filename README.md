@@ -1,12 +1,16 @@
 # pg_select1
 
-**A SQL workbench, dashboards and alerts for your PostgreSQL databases. You host it, it's
-read-only by default, and it needs nothing but Postgres to run.**
+**Explore, chart and watch your PostgreSQL databases from one self-hosted app. Every query is
+read-only, one query can join tables from different databases, and all it needs to run is
+Postgres.**
 
 Point pg_select1 at the databases you already have, on your laptop or in production. Write SQL
-with completion from their real schemas, chart what comes back, put it on a dashboard, and have
-a query watch your data for what shouldn't happen. With postgres_fdw, one query can even join
-tables from different databases.
+with completion from their real schemas, chart what comes back, put it on a dashboard, and turn
+any query into an alert for what should never happen. Your AI client can do it too, over MCP,
+without ever seeing a database password.
+
+[Try it](#try-it) · [Take the tour](#a-quick-tour) · [Run it on a server](#run-it-on-a-server) ·
+[Connect an AI client](#use-it-from-an-ai-client-mcp)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/explore-chart-dark.png">
@@ -14,7 +18,8 @@ tables from different databases.
 </picture>
 
 > **Status:** early and moving fast. It works, but there are no releases yet: run it from this
-> repository, and expect things to change.
+> repository, and expect things to change. Alerts show in pg_select1 itself for now; Slack and
+> webhooks are next.
 
 ## Why pg_select1
 
@@ -22,22 +27,22 @@ You want to know what's really in your database. psql is too bare for that, a BI
 heavy, and giving everyone production credentials is out of the question. pg_select1 sits in
 between:
 
-- **One tool, laptop to production.** Check what a migration did locally in the morning, and
-  answer "what does this order actually look like?" in production in the afternoon, the same way.
-- **Safe by default.** Every query runs in a `READ ONLY` transaction, one statement at a time,
-  with a 30-second `statement_timeout` and a row cap. People sign in to pg_select1, and never see
-  the databases' passwords.
-- **Postgres all the way down.** No query language of its own and no semantic layer: the SQL
-  you'd type in psql works as it is. pg_select1 explores PostgreSQL only, and goes deep on it.
-- **Queries across databases.** Is every paid order in `shop` invoiced in `billing`? With
-  [postgres_fdw](https://www.postgresql.org/docs/current/postgres-fdw.html), that's one `join`.
+- **Joins across databases.** Is every paid order in `shop` invoiced in `billing`? That's one
+  `join`, through [postgres_fdw](https://www.postgresql.org/docs/current/postgres-fdw.html), with
+  the foreign tables built for you.
 - **Alerts that are just queries.** If a query should return nothing, alert when it returns
-  something. pg_select1 marks when it starts and when it's over, not every run that finds it.
-- **Light to run.** One process serves the API and the web app, as a Docker image or a single
-  executable, and keeps its state in a Postgres database: no Redis, no queue, no separate worker.
+  something. You see when it starts and when it's over, not every run in between.
+- **Safe to point at production.** Every query is one statement in a `READ ONLY` transaction, with
+  a 30-second `statement_timeout` and a row cap. People sign in to pg_select1, and never see the
+  databases' passwords.
+- **Just SQL.** No query language of its own and no semantic layer: the SQL you'd type in psql
+  works as it is. pg_select1 does PostgreSQL only, and goes deep on it.
+- **Ready for AI clients.** It's an MCP server: Claude Code, Cursor and others can explore your
+  schemas, write saved queries, dashboards and alerts, and check them, with your permissions and
+  the same read-only limits.
+- **Light to run.** One process, as a Docker image or a single executable, and a Postgres database
+  for its state: no Redis, no queue, no separate worker.
 - **Private.** No telemetry, analytics or update checks, and one cookie, the session's.
-- **Built for AI clients too.** It's an MCP server, so Claude Code, Cursor and others can explore
-  your schemas, write saved queries, dashboards and alerts, and check them, as you.
 
 ## A quick tour
 
@@ -56,7 +61,7 @@ rows, and show as a table, a bar, line, area or pie chart, or one big number.
 
 ### Query every database at once
 
-Pick **Multi-database**, and every visible database's tables are there, named
+Pick **multi-database**, and the tables of every database made visible to everyone are there, named
 `<database>__<schema>.<table>`, ready to join. pg_select1 builds the postgres_fdw foreign tables
 for you, from the schemas it already knows, and rebuilds them when those change.
 
@@ -106,8 +111,6 @@ the bell counts what's new since you last looked.
   <img alt="The activity page: each time an alert triggered, resolved or failed, with a line under what's new" src="docs/screenshots/activity.png">
 </picture>
 
-Notifications to Slack and webhooks are next: for now, alerts show in pg_select1 itself.
-
 ### For teams
 
 Nobody can sign up: admins invite people, as admins, editors or viewers. Admins manage users and
@@ -127,16 +130,21 @@ bun run user:add you@example.com --admin   # in another terminal: your first adm
 
 `user:add` prints a link: open it to set your password (pg_select1 doesn't send email, so
 invites are links you pass on). Sign in at **http://localhost:5190**, go to
-**Admin → Databases**, add one with **+**, and paste its connection URL, which fills in the form:
+**Admin → Databases**, and paste a connection URL under **Add a database**, which fills in the
+form:
 
 - **A database on your machine:** with Docker Desktop, its host is `host.docker.internal`, e.g.
   `postgresql://me:secret@host.docker.internal:5432/myapp?sslmode=disable`.
 - **Nothing at hand?** Explore pg_select1's own:
   `postgresql://select1:select1@db:5432/pg_select1?sslmode=disable`.
 
-The local stack comes with postgres_fdw set up, so **Multi-database** works straight away, for
-databases whose role logs in with a password. pg_select1's own Postgres is on
-`localhost:5440`, and `bun run down` stops it all.
+Then open **Explore**. The editor completes a new database's tables and columns once pg_select1
+has read its schema, which by default it does every 15 minutes.
+
+A new database is hidden from everyone but admins. Turn on **Visible to everyone** to share it and
+to use it in **multi-database** queries, which the local stack comes set up for; its role must log
+in with a password. pg_select1's own Postgres is on `localhost:5440`, and `bun run down` stops it
+all.
 
 ## Run it on a server
 
@@ -159,9 +167,15 @@ docker run -d --name pg_select1 -p 3100:3100 --env-file pg_select1.env pg_select
 docker exec pg_select1 pg_select1 user add you@example.com --admin
 ```
 
-Or build one executable, with the web app inside, for the machine you build it on:
-`bun run build:binary` writes `apps/backend/dist/pg_select1`, whose commands are `serve`, the
-default, `migrate` and `user add`.
+Or build one executable, with the web app inside, for the platform you name, such as
+`bun-linux-x64` or `bun-darwin-arm64`:
+
+```sh
+bun install
+bun run build:binary bun-linux-x64   # writes apps/backend/dist/pg_select1
+```
+
+It takes the same settings, and its commands are `serve`, the default, `migrate` and `user add`.
 
 | Setting                      | What it's for                                                                                                                                                                                                                                                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -185,9 +199,10 @@ GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO select1;
 
 postgres_fdw connects from pg_select1's database server, so that server must reach your
 databases, and their roles must log in with a password. Where it reaches one at another address
-than pg_select1 does, give the database an fdw host override. Without postgres_fdw (Render's
-managed Postgres, Heroku's Essential plans), multi-database queries are off and everything else
-works. [docs/queries.md](docs/queries.md) has the details.
+than pg_select1 does, give the database an fdw host override. If a database's SSL mode is
+`verify-full`, that server must be PostgreSQL 16 or later. Without postgres_fdw (Render's managed
+Postgres, Heroku's Essential plans), multi-database queries are off and everything else works.
+[docs/queries.md](docs/queries.md) has the details.
 
 ## How it works
 
@@ -250,7 +265,7 @@ claude mcp add --transport http pg_select1 http://localhost:3100/api/mcp \
 On a server over HTTPS, use its address, and the cookie is named
 `__Secure-better-auth.session_token`. Give each pg_select1 you add a name of its own, e.g.
 `select1-test`, with `--scope user` to have it in every project. The cookie works until you sign
-out, reset your password or don't use pg_select1 for 7 days; then copy it again. It's as good as
+out, change your password or don't use pg_select1 for 7 days; then copy it again. It's as good as
 your password, so keep it out of files you commit.
 
 ## Privacy and security
@@ -260,11 +275,6 @@ CDNs. It sets one cookie, the session's, so it needs no cookie banner.
 [docs/privacy.md](docs/privacy.md) lists what it keeps about the people who use it and where it
 connects, for whoever runs it to cover in their own GDPR records. Report security problems
 privately, as [SECURITY.md](SECURITY.md) says.
-
-## What's next
-
-- Notifications to Slack and webhooks when an alert triggers and resolves
-- Writes, on databases explicitly marked writable
 
 ## Built with
 
