@@ -1040,9 +1040,9 @@ export type AlertEventList = z.infer<typeof alertEventList>;
 
 /**
  * How often the API can read every database's catalog again, for the SQL editor to complete,
- * in minutes: each a cron step, so up to an hour they divide one, and past it a day.
+ * in minutes: each a multiple of the 15 minutes the job checks on, and dividing a day.
  */
-export const CATALOG_REFRESH_MINUTES = [5, 10, 15, 30, 60, 180, 360, 720, 1440] as const;
+export const CATALOG_REFRESH_MINUTES = [15, 60, 240, 1440] as const;
 
 /** One of the {@link CATALOG_REFRESH_MINUTES}. */
 export type CatalogRefreshMinutes = (typeof CATALOG_REFRESH_MINUTES)[number];
@@ -1064,7 +1064,7 @@ export type Settings = z.infer<typeof settings>;
 export const updateSettingsRequest = z.object({
   catalogRefreshMinutes: z
     .literal(CATALOG_REFRESH_MINUTES, {
-      message: "Read the catalog every 5, 10, 15 or 30 minutes, or every 1, 3, 6, 12 or 24 hours",
+      message: "Read the catalog every 15 minutes, every hour, every 4 hours or every day",
     })
     .optional(),
 });

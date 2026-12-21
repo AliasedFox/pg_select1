@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 
 import { PgBoss } from "pg-boss";
 
-import { cronEvery, scheduleJob, sendJob, startJobs, stopJobs } from "./jobs";
+import { cronEvery, sendJob, startJobs, stopJobs } from "./jobs";
 
 // Another pg-boss on the same schema, to set up and look at what the one under test leaves.
 const inspector = () =>
@@ -54,12 +54,6 @@ test("startJobs installs pg-boss in pgboss, works queues, keeps schedules to the
       },
     },
     { name: "test-hourly", schedule: "0 * * * *", handler: () => Promise.resolve() },
-    // A schedule that's a setting, read as jobs start.
-    {
-      name: "test-setting",
-      schedule: () => Promise.resolve("*/10 * * * *"),
-      handler: () => Promise.resolve(),
-    },
     {
       name: "test-on-start",
       runOnStart: true,
@@ -78,15 +72,6 @@ test("startJobs installs pg-boss in pgboss, works queues, keeps schedules to the
 
   expect(await schedulesNow()).toEqual({
     "test-hourly": "0 * * * *",
-    "test-setting": "*/10 * * * *",
-  });
-});
-
-test("scheduleJob changes a job's schedule while jobs run", async () => {
-  await scheduleJob("test-setting", "*/30 * * * *");
-  expect(await schedulesNow()).toEqual({
-    "test-hourly": "0 * * * *",
-    "test-setting": "*/30 * * * *",
   });
 });
 

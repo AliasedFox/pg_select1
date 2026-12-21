@@ -27,7 +27,7 @@ describe("settings", () => {
     expect((await request("/api/settings", { headers: { cookie: editor.cookie } })).status).toBe(
       403,
     );
-    expect((await patch({ catalogRefreshMinutes: 30 }, editor.cookie)).status).toBe(403);
+    expect((await patch({ catalogRefreshMinutes: 60 }, editor.cookie)).status).toBe(403);
   });
 
   test("the catalog is read every 15 minutes until an admin changes it, and the change is kept", async () => {
@@ -45,11 +45,13 @@ describe("settings", () => {
     await patch({ catalogRefreshMinutes: 15 }, admin.cookie);
   });
 
-  test("the catalog is read only as often as a cron step can keep to", async () => {
-    for (const catalogRefreshMinutes of [0, 7, 45, 90, 2880, "15"]) {
+  test("the catalog is read only as often as one of the choices says", async () => {
+    for (const catalogRefreshMinutes of [0, 5, 30, 180, 720, 2880, "15"]) {
       const res = await patch({ catalogRefreshMinutes }, admin.cookie);
       expect(res.status).toBe(400);
-      expect(errorResponse.parse(await res.json()).error).toContain("every 5, 10, 15 or 30");
+      expect(errorResponse.parse(await res.json()).error).toContain(
+        "every 15 minutes, every hour, every 4 hours or every day",
+      );
     }
     expect(await read(admin.cookie)).toEqual({ catalogRefreshMinutes: 15 });
   });

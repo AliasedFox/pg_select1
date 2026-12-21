@@ -25,7 +25,7 @@ export async function readSettings(): Promise<Settings> {
 
 /**
  * Changes the settings `changes` gives, keeping the others, and answers them all. Only saves
- * them: what goes by a setting, like a job's schedule, is changed by whoever calls this.
+ * them: what goes by a setting, like the catalog job, reads it each time it runs.
  */
 export async function updateSettings(
   changes: z.output<typeof updateSettingsRequest>,

@@ -38,24 +38,13 @@ export async function startJobs(jobs: readonly Job[]): Promise<void> {
 
   // Schedules live in the database, so one whose job no longer has one would go on sending.
   const schedules = new Map<string, string>();
-  for (const { name, schedule } of jobs) {
-    if (schedule) schedules.set(name, typeof schedule === "string" ? schedule : await schedule());
-  }
+  for (const { name, schedule } of jobs) if (schedule) schedules.set(name, schedule);
   for (const existing of await instance.getSchedules()) {
     if (!schedules.has(existing.name)) await instance.unschedule(existing.name, existing.key);
   }
   for (const [name, cron] of schedules) await instance.schedule(name, cron);
 
   for (const job of jobs) if (job.runOnStart) await instance.send(job.name, null);
-}
-
-/**
- * Sends a job to a queue on `cron` from now on, in place of the schedule it had, as when the
- * setting it's sent on changes. Does nothing when jobs haven't started: {@link startJobs} reads
- * each job's schedule as they do.
- */
-export async function scheduleJob(name: string, cron: string): Promise<void> {
-  await boss?.schedule(name, cron);
 }
 
 /**
