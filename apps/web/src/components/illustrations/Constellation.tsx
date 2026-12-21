@@ -1,89 +1,92 @@
-import { Cylinder, Drawing } from "./parts";
-import { ink, surface } from "./style";
+import { Card, Cylinder, Dots, Drawing, Ring, Sparkle } from "./parts";
+import { faint, fine, ink } from "./style";
 
+// The middle of the hub, and how far the databases are from it.
 const cx = 210;
-const cy = 246;
-// The databases round the hub, by where their tops are, and the bend of the line to each.
-const databases: { x: number; y: number; bend: number }[] = [
-  { x: 92, y: 120, bend: 40 },
-  { x: 334, y: 150, bend: -36 },
-  { x: 360, y: 304, bend: 30 },
-  { x: 226, y: 384, bend: -34 },
-  { x: 70, y: 290, bend: 30 },
-];
+const cy = 230;
+const orbit = 150;
 
-// The line from the hub to a database's middle, bending to one side, and the point halfway along
-// it where a packet is.
-function link({ x, y, bend }: { x: number; y: number; bend: number }) {
-  const ex = x;
-  const ey = y + 17;
-  const length = Math.hypot(ex - cx, ey - cy);
-  // The control point: off the middle of the straight line, square to it.
-  const qx = (cx + ex) / 2 + (-(ey - cy) / length) * bend;
-  const qy = (cy + ey) / 2 + ((ex - cx) / length) * bend;
+// The databases round the hub, evenly spread: the angle each is at, its size, and how far along
+// the line to it the data coming from it has got.
+const databases = [
+  { angle: -58, rx: 36, along: 0.56 },
+  { angle: 14, rx: 31, along: 0.66 },
+  { angle: 86, rx: 38, along: 0.56 },
+  { angle: 158, rx: 31, along: 0.64 },
+  { angle: 230, rx: 38, along: 0.6 },
+].map(({ angle, rx, along }) => {
+  const dx = Math.cos((angle * Math.PI) / 180);
+  const dy = Math.sin((angle * Math.PI) / 180);
+  const x = cx + dx * orbit;
+  const y = cy + dy * orbit;
+  // The line to it bends to one side of the straight one, by as much for each.
+  const qx = (cx + x) / 2 - dy * 26;
+  const qy = (cy + y) / 2 + dx * 26;
+  const at = (from: number, bend: number, to: number) =>
+    (1 - along) ** 2 * from + 2 * along * (1 - along) * bend + along ** 2 * to;
   return {
-    d: `M${cx} ${cy} Q${qx} ${qy} ${ex} ${ey}`,
-    mid: [0.25 * cx + 0.5 * qx + 0.25 * ex, 0.25 * cy + 0.5 * qy + 0.25 * ey] as const,
+    x,
+    y,
+    rx,
+    link: `M${cx} ${cy} Q${qx} ${qy} ${x} ${y}`,
+    packet: { x: at(cx, qx, x), y: at(cy, qy, y) },
   };
-}
+});
 
 /**
- * Databases round a hub, each linked to it with data on its way, as one query reads them all at
+ * Databases round a prompt, each linked to it with data on its way, as one query reads them all at
  * once: one of the drawings beside short pages.
  */
 export function Constellation({ className }: { className?: string }) {
-  const links = databases.map(link);
   return (
-    <Drawing className={className}>
-      <ellipse
+    <Drawing className={className} turn={215}>
+      <Dots x={334} y={336} cols={5} rows={5} />
+      <circle
         cx={cx}
         cy={cy}
-        rx={168}
-        ry={124}
-        {...ink}
-        strokeWidth={2}
-        strokeDasharray="2 10"
-        className="fill-none opacity-40"
+        r={orbit}
+        {...fine}
+        strokeDasharray="1 10"
+        strokeWidth={3}
+        className={`fill-none ${faint}`}
       />
-      <g {...ink} className="fill-none" strokeWidth={2.5}>
-        {links.map(({ d }) => (
-          <path key={d} d={d} />
-        ))}
-      </g>
-      <g {...ink} strokeWidth={2}>
-        {links.map(({ mid: [x, y] }, i) => (
-          <rect
-            key={`${x},${y}`}
-            x={x - 7}
-            y={y - 7}
-            width={14}
-            height={14}
-            rx={3}
-            transform={`rotate(45 ${x} ${y})`}
+      {databases.map(({ link, packet }, i) => (
+        <g key={link} {...ink}>
+          <path d={link} className="fill-none" />
+          <circle
+            cx={packet.x}
+            cy={packet.y}
+            r={8}
             className={i % 2 === 0 ? "fill-highlight" : "fill-background"}
           />
-        ))}
-      </g>
-
-      {databases.map(({ x, y }) => (
-        <Cylinder key={`${x},${y}`} x={x} y={y} rx={30} ry={9} h={36} bands={1} />
+        </g>
+      ))}
+      {databases.map(({ x, y, rx }) => (
+        <Cylinder
+          key={x}
+          x={x}
+          y={y - rx * 0.62}
+          rx={rx}
+          ry={rx * 0.3}
+          h={rx * 1.24}
+          disks={2}
+          light="fill-success"
+        />
       ))}
 
-      {/* the hub */}
-      <g {...ink}>
-        <circle cx={cx + 8} cy={cy + 8} r={54} className="fill-neutral-300 dark:fill-neutral-700" />
-        <circle cx={cx} cy={cy} r={54} className={surface} />
-        <circle
-          cx={cx}
-          cy={cy}
-          r={36}
-          className="fill-none opacity-50"
-          strokeWidth={2}
-          strokeDasharray="4 6"
-        />
-        <circle cx={cx} cy={cy} r={18} className="fill-slate" />
-        <circle cx={cx} cy={cy} r={6} className="fill-highlight" strokeWidth={2} />
-      </g>
+      {/* the hub, with a prompt */}
+      <Card x={cx - 54} y={cy - 54} w={108} h={108} r={54} />
+      <circle cx={cx} cy={cy} r={38} {...ink} className="fill-slate" />
+      <path
+        d={`M${cx - 16} ${cy - 13} l13 13 l-13 13 M${cx + 3} ${cy + 14} h15`}
+        {...ink}
+        strokeWidth={6}
+        className="fill-none stroke-highlight"
+      />
+
+      <Sparkle x={206} y={62} r={14} />
+      <Sparkle x={118} y={378} r={9} />
+      <Ring x={42} y={208} />
     </Drawing>
   );
 }
