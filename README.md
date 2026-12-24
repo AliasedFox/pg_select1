@@ -17,9 +17,10 @@ without ever seeing a database password.
   <img alt="The explorer: a saved query's SQL, and its result drawn as an area chart" src="docs/screenshots/explore-chart.png">
 </picture>
 
-> **Status:** early and moving fast. It works, but there are no releases yet: run it from this
-> repository, and expect things to change. Alerts show in pg_select1 itself for now; Slack and
-> webhooks are next.
+> **Status:** early and moving fast. The latest version is 0.1.0, the first, and the
+> [changelog](CHANGELOG.md) says what's in it. There's no ready-made image or executable yet: build
+> it from this repository, and expect things to change. Alerts show in pg_select1 itself for now;
+> Slack and webhooks are next.
 
 ## Why pg_select1
 
