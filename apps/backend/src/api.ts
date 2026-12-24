@@ -16,12 +16,12 @@ import { listWebDir, serveWeb, type WebFiles } from "./web";
  * it first.
  *
  * @param webFiles the web app's files, when they're embedded in a compiled executable; otherwise
- *   they're read from `PG_SELECT1_WEB_DIR`, or the web app's `dist/` next to this source. Without
- *   either, as in development where Vite serves it, only the API runs.
+ *   they're read from the web app's `dist/` next to this source. Without either, as in
+ *   development where Vite serves it, only the API runs.
  */
 export async function start(webFiles?: WebFiles): Promise<void> {
   const env = readEnv();
-  const webDir = env.PG_SELECT1_WEB_DIR ?? resolve(import.meta.dir, "../../web/dist");
+  const webDir = resolve(import.meta.dir, "../../web/dist");
   const files = webFiles ?? (existsSync(webDir) ? await listWebDir(webDir) : undefined);
 
   const fdw = await checkFdw();

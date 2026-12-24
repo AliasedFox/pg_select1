@@ -29,8 +29,6 @@ const schema = z
     DATABASE_URL: databaseUrl,
     PORT: z.coerce.number().int().min(0).max(65_535).default(3100),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
-    // Where the web app's build is; it's served only when there is one.
-    PG_SELECT1_WEB_DIR: z.string().optional(),
     // Signs sessions and tokens, and encrypts database passwords. Changing it signs everyone out
     // and makes saved passwords unreadable, so admins enter them again.
     PG_SELECT1_SECRET_KEY: z.string().min(32, "must be at least 32 characters"),
