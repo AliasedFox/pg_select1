@@ -60,7 +60,7 @@ const FAQS = [
   {
     question: "Is it safe to point at production?",
     answer:
-      "Databases are read-only unless an admin marks one writable. Every query runs in a read-only transaction, with a timeout and a cap on the rows it returns.",
+      "Every query runs in a read-only transaction, with a timeout and a cap on the rows it returns.",
   },
   {
     question: "How are database passwords kept?",
@@ -85,7 +85,7 @@ const FAQS = [
   {
     question: "Does it send alerts?",
     answer:
-      "Alerts are on the way: a SQL query and a condition, run on a schedule, notifying Slack or a webhook when the condition is met and again when it's resolved.",
+      "Yes: an alert is a saved query run on a schedule, triggered when it returns rows, or when it returns none. The Activity page shows when each one triggers and resolves. Slack and webhook notifications aren't there yet.",
   },
   {
     question: "What does it cost?",
@@ -149,8 +149,8 @@ function AboutPage() {
         <p>
           pg_select1 is one tool for looking at the data in your PostgreSQL databases, whether it's
           your local database while you develop or production when you need to know what's really
-          going on. On top of exploring, it lets you save queries, build dashboards and, soon, set
-          alerts that tell you when your data does something it shouldn't.
+          going on. On top of exploring, it lets you save queries, build dashboards and set alerts
+          that tell you when your data does something it shouldn't.
         </p>
         <p>
           It sits between a lightweight database browser and a full BI stack: quick to start on a

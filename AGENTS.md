@@ -81,6 +81,12 @@ Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026.
 - Focus sent somewhere to draw the eye, like the SQL editor after a clause is copied from a result: `animate-glow`.
 - Dialogs, menus and selects: shadcn/ui's own `animate-in` / `animate-out`. Hover, focus and current states: `transition-colors`.
 
+## Releases
+
+- Versions follow semver, tagged `v<version>` on `main`. Until 1.0, a minor version can break things and a patch only fixes them. The version is in the `package.json` of `apps/backend`, `apps/web` and `packages/shared`, always the same in all three; `/health` and the MCP server answer the backend's.
+- `CHANGELOG.md` is for the people who run and use pg_select1. A change they'd notice adds a line under `Unreleased`, in plain words, under `Added`, `Changed`, `Fixed`, `Removed` or `Security`, saying so if it breaks something. Refactors, tests and tooling don't.
+- To release: set the version in the three `package.json` files and by hand in their entries in `bun.lock` (`bun install` doesn't update it there), move what's under `Unreleased` to a new `## [<version>] - <date>` with its link at the bottom, and update the version in the README's status. Once that's merged, and only when asked, tag it and make the GitHub release from its changelog section.
+
 ## Agent skills
 
 Skills live in `.agents/skills/<name>/SKILL.md`, linked from `.claude/skills`, and subagents in `.agents/agents/<name>.md`, linked from `.claude/agents`. `create-pr` formats the code, fixes lint and runs `bun run check` before opening a PR, and, when asked for a review too ("create a PR and review"), has the `code-reviewer` agent review the PR and post its findings on it.

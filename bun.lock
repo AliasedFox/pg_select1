@@ -14,7 +14,7 @@
     },
     "apps/backend": {
       "name": "@pg_select1/backend",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@better-auth/drizzle-adapter": "1.7.25",
         "@modelcontextprotocol/sdk": "^1.32.2",
@@ -38,7 +38,7 @@
     },
     "apps/web": {
       "name": "@pg_select1/web",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/commands": "^6.11.1",
@@ -89,7 +89,7 @@
     },
     "packages/shared": {
       "name": "@pg_select1/shared",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "zod": "4",
       },

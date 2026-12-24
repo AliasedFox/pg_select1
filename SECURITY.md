@@ -31,5 +31,5 @@ to fix, but tell us if pg_select1 makes them easy to get wrong.
 
 ## Supported versions
 
-pg_select1 is in early development, with no releases yet: fixes go to `main`, and only the
-latest version is supported.
+pg_select1 is in early development: only the latest release is supported. Fixes go to `main`, then
+out in a new release, listed in the [changelog](CHANGELOG.md).
