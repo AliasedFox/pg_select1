@@ -1,6 +1,8 @@
 # The local stack: `bun run up` starts it with hot reload (`docker compose up --watch`), and Ctrl+C
 # stops it.
-# Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026.
+# Ports: pg_select1's Postgres 5440, API 3100, web 5190, Storybook 6026. When one is taken, set
+# DB_PORT, API_PORT, WEB_PORT or STORYBOOK_PORT, e.g. `WEB_PORT=5191 bun run up`: they change only
+# the port on this machine, not the one in the container.
 name: pg_select1
 
 services:
@@ -14,7 +16,7 @@ services:
       POSTGRES_PASSWORD: select1
       POSTGRES_DB: pg_select1
     ports:
-      - "5440:5432"
+      - "${DB_PORT:-5440}:5432"
     volumes:
       - db:/var/lib/postgresql/data
     configs:
@@ -37,9 +39,9 @@ services:
       # Development only: a real install sets its own, e.g. `openssl rand -base64 32`.
       PG_SELECT1_SECRET_KEY: development-secret-key-not-for-production
       # People open the web dev server, which forwards /api here.
-      PG_SELECT1_URL: http://localhost:5190
+      PG_SELECT1_URL: http://localhost:${WEB_PORT:-5190}
     ports:
-      - "3100:3100"
+      - "${API_PORT:-3100}:3100"
     depends_on:
       db: { condition: service_healthy }
     develop:
@@ -55,7 +57,7 @@ services:
     environment:
       API_URL: http://api:3100
     ports:
-      - "5190:5190"
+      - "${WEB_PORT:-5190}:5190"
     depends_on: [api]
     develop:
       watch: *watch
@@ -65,7 +67,7 @@ services:
     working_dir: /app/apps/web
     command: ["bun", "run", "storybook", "--host", "0.0.0.0"]
     ports:
-      - "6026:6026"
+      - "${STORYBOOK_PORT:-6026}:6026"
     develop:
       watch: *watch
 

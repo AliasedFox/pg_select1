@@ -139,6 +139,10 @@ form:
 - **Nothing at hand?** Explore pg_select1's own:
   `postgresql://select1:select1@db:5432/pg_select1?sslmode=disable`.
 
+If `bun run up` says a port is already allocated, pick another for it, e.g.
+`WEB_PORT=5191 bun run up`, and sign in there instead. The ports are `WEB_PORT` (5190), `API_PORT`
+(3100), `DB_PORT` (5440) and `STORYBOOK_PORT` (6026).
+
 Then open **Explore**. The editor completes a new database's tables and columns once pg_select1
 has read its schema, which by default it does every 15 minutes.
 
